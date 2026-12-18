@@ -158,14 +158,14 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         FilterChip(vm.sortMode == SortMode.PRICE, { vm.sortMode = SortMode.PRICE },
                             label = { Text("Prix") })
                     }
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
                             StationRow(s) { openNavigation(context, s) }
                             HorizontalDivider()
                         }
                     }
                 } else {
-                    StationMap(vm.routes, vm.selectedRoute, results, Modifier.fillMaxSize())
+                    StationMap(vm.routes, vm.selectedRoute, results, Modifier.fillMaxWidth().weight(1f))
                 }
             }
         }

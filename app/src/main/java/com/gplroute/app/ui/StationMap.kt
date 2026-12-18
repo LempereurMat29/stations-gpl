@@ -3,6 +3,7 @@ package com.gplroute.app.ui
 import android.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import com.gplroute.app.data.Route
 import com.gplroute.app.data.StationOnRoute
@@ -17,9 +18,12 @@ import org.osmdroid.views.overlay.Polyline
 @Composable
 fun StationMap(routes: List<Route>, selected: Int, stations: List<StationOnRoute>, modifier: Modifier = Modifier) {
     AndroidView(
-        modifier = modifier,
+        // clipToBounds : sinon la carte osmdroid se dessine par-dessus les onglets et le reste de l'écran.
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
             MapView(ctx).apply {
+                outlineProvider = android.view.ViewOutlineProvider.BOUNDS
+                clipToOutline = true
                 setTileSource(TileSourceFactory.MAPNIK)
                 setMultiTouchControls(true)
             }
