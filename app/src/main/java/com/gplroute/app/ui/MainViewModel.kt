@@ -39,6 +39,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Étape facultative pour imposer un passage. */
     val via = PlaceField()
 
+    var mapStyle by mutableStateOf(MapStyle.IGN_PLAN)
+
+    /** Nom / enseigne des stations (id -> nom), complété au fur et à mesure via OpenStreetMap. */
+    var stationNames by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    private val namesTried = mutableSetOf<String>()
+
     var radiusKm by mutableStateOf(5f)
     var sortMode by mutableStateOf(SortMode.ROUTE_ORDER)
 
@@ -186,6 +193,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             foundPerRoute = withContext(Dispatchers.Default) {
                 irs.map { StationFinder.alongRoute(it, lastStations, r) }
             }
+            loadNames()
+        }
+    }
+
+    /** Cherche les noms des stations trouvées qui n'en ont pas encore (par paquets de 40). */
+    private suspend fun loadNames() {
+        val todo = foundPerRoute.flatten().map { it.station }.distinctBy { it.id }
+            .filter { it.id !in namesTried }
+        todo.chunked(40).forEach { chunk ->
+            namesTried += chunk.map { it.id }
+            runCatching { Api.stationNames(chunk) }.onSuccess { stationNames = stationNames + it }
         }
     }
 

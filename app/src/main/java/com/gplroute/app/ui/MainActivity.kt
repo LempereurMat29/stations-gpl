@@ -55,6 +55,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.useMyPosition() }
+    // Permission pour la position en direct sur la carte (la carte se redessine ensuite).
+    var mapPermTick by remember { mutableIntStateOf(0) }
+    val mapPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { mapPermTick++ }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Stations GPL sur mon trajet") }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
@@ -149,7 +154,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 )
                 TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 4.dp)) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Liste") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Carte") })
+                    Tab(selected = tab == 1, onClick = {
+                        tab = 1
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context, Manifest.permission.ACCESS_FINE_LOCATION,
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!granted) mapPermLauncher.launch(arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ))
+                    }, text = { Text("Carte") })
                 }
                 if (tab == 0) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,12 +174,15 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
-                            StationRow(s) { openNavigation(context, s) }
+                            StationRow(s, vm.stationNames[s.station.id]) { openNavigation(context, s, vm.stationNames[s.station.id]) }
                             HorizontalDivider()
                         }
                     }
                 } else {
-                    StationMap(vm.routes, vm.selectedRoute, results, Modifier.fillMaxWidth().weight(1f))
+                    key(mapPermTick) {
+                    StationMap(vm.routes, vm.selectedRoute, results, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
+                        Modifier.fillMaxWidth().weight(1f))
+                    }
                 }
             }
         }
@@ -200,7 +217,7 @@ private fun PlaceInput(
 }
 
 @Composable
-private fun StationRow(s: StationOnRoute, onNavigate: () -> Unit) {
+private fun StationRow(s: StationOnRoute, name: String?, onNavigate: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onNavigate).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -208,7 +225,8 @@ private fun StationRow(s: StationOnRoute, onNavigate: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("km ${"%.0f".format(s.distanceFromStartM / 1000)} · à ${formatKm(s.distanceToRouteM)} du trajet",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Text(s.station.address, fontWeight = FontWeight.SemiBold)
+            name?.let { Text(it, fontWeight = FontWeight.Bold) }
+            Text(s.station.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
             Text("${s.station.postalCode} ${s.station.city}", style = MaterialTheme.typography.bodySmall)
             s.station.gplUpdated?.let {
                 Text("Prix mis à jour le ${formatDate(it)}", style = MaterialTheme.typography.bodySmall)
@@ -222,9 +240,9 @@ private fun StationRow(s: StationOnRoute, onNavigate: () -> Unit) {
     }
 }
 
-private fun openNavigation(context: android.content.Context, s: StationOnRoute) {
+private fun openNavigation(context: android.content.Context, s: StationOnRoute, name: String?) {
     val p = s.station.position
-    val uri = Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode("GPL " + s.station.address)})")
+    val uri = Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode("GPL " + (name ?: s.station.address))})")
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Aller à la station"))
 }
 

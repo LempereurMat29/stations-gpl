@@ -1,5 +1,6 @@
 package com.gplroute.app.data
 
+import com.gplroute.app.geo.IndexedRoute
 import com.gplroute.app.geo.LatLon
 import com.gplroute.app.geo.Polyline
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,9 @@ object Api {
     /** Serveur public Valhalla de FOSSGIS (sans clé, usage raisonnable). */
     private const val VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
 
+    /** Overpass (OpenStreetMap), pour retrouver le nom / l'enseigne des stations. */
+    private const val OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+
     /** Flux officiel des prix des carburants (data.economie.gouv.fr). */
     private const val FUEL_URL =
         "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/" +
@@ -31,7 +35,7 @@ object Api {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun post(url: String, body: String): String {
+    private fun post(url: String, body: String, contentType: String = "application/json"): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000
@@ -39,7 +43,7 @@ object Api {
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("User-Agent", USER_AGENT)
-            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Content-Type", contentType)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -142,6 +146,34 @@ object Api {
             }
             Route(pts, r.optDouble("distance"), r.optDouble("duration"))
         }
+    }
+
+    /**
+     * Nom ou enseigne de chaque station, d'après les stations-service OpenStreetMap
+     * à moins de 250 m. Renvoie id de station -> nom (stations non trouvées absentes).
+     */
+    suspend fun stationNames(stations: List<Station>): Map<String, String> = withContext(Dispatchers.IO) {
+        if (stations.isEmpty()) return@withContext emptyMap()
+        val parts = stations.joinToString("") {
+            "nwr[\"amenity\"=\"fuel\"](around:250,${it.position.lat},${it.position.lon});"
+        }
+        val query = "[out:json][timeout:25];($parts);out center tags;"
+        val json = JSONObject(post(OVERPASS_URL, "data=" + enc(query), "application/x-www-form-urlencoded"))
+        val els = json.optJSONArray("elements") ?: JSONArray()
+        val osm = (0 until els.length()).mapNotNull { i ->
+            val e = els.getJSONObject(i)
+            val tags = e.optJSONObject("tags") ?: return@mapNotNull null
+            val name = tags.optString("brand").ifBlank { tags.optString("name") }.ifBlank { return@mapNotNull null }
+            val lat = if (e.has("lat")) e.getDouble("lat") else e.optJSONObject("center")?.optDouble("lat") ?: return@mapNotNull null
+            val lon = if (e.has("lon")) e.getDouble("lon") else e.optJSONObject("center")?.optDouble("lon") ?: return@mapNotNull null
+            LatLon(lat, lon) to name
+        }
+        stations.mapNotNull { s ->
+            osm.map { (p, n) -> IndexedRoute.haversine(p, s.position) to n }
+                .filter { it.first <= 250 }
+                .minByOrNull { it.first }
+                ?.let { s.id to it.second }
+        }.toMap()
     }
 
     /** Texte JSON brut de toutes les stations vendant du GPLc (mis en cache par l'appli). */
