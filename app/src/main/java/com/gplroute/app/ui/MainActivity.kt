@@ -66,7 +66,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     fun launchSearch() { hideKeyboard(); vm.search() }
     // Formulaire replié après une recherche réussie, pour laisser la place à la liste / carte.
     var formExpanded by remember { mutableStateOf(true) }
-    LaunchedEffect(vm.routes) { if (vm.routes.isNotEmpty()) formExpanded = false }
+    LaunchedEffect(vm.searchCount) { if (vm.searchCount > 0) formExpanded = false }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.useMyPosition() }

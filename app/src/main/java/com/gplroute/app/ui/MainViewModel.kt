@@ -83,6 +83,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selectedRoute by mutableStateOf(0)
         private set
+    /** Incrémenté à chaque recherche réussie (sert à replier le formulaire, même si l'itinéraire est identique). */
+    var searchCount by mutableStateOf(0)
+        private set
     /** Calculateur utilisé, affiché pour faciliter le diagnostic. */
     var routingSource by mutableStateOf("")
         private set
@@ -263,6 +266,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 searchTime = LocalDateTime.now()
                 selectedRoute = 0
                 routes = rs
+                searchCount++
                 status = "Chargement des stations GPL…"
                 val res = repo.load()
                 lastStations = res.stations
