@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         Configuration.getInstance().userAgentValue = packageName
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            AppTheme {
                 MainScreen()
             }
         }
@@ -92,13 +92,23 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { mapPermTick++ }
 
-    Scaffold(topBar = {
-        if (formExpanded || vm.searchCount == 0) TopAppBar(title = { Text("Stations GPL sur mon trajet") })
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+        if (formExpanded || vm.searchCount == 0) CenterAlignedTopAppBar(
+            title = { Text("⛽ Stations GPL") },
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                titleContentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (!formExpanded && vm.searchCount > 0 && !vm.loading) {
                 // Résumé compact de la recherche.
-                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -114,13 +124,20 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         )
                         if (!vm.aroundMe) IconButton(onClick = vm::toggleFavorite) {
                             Text(if (vm.isFavorite()) "★" else "☆", style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.primary)
+                                color = if (vm.isFavorite()) Brand.Orange else MaterialTheme.colorScheme.onPrimary)
                         }
-                        TextButton(onClick = { formExpanded = true }) { Text("Modifier") }
+                        TextButton(
+                            onClick = { formExpanded = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary),
+                        ) { Text("Modifier") }
                     }
                 }
             } else
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (vm.favorites.isNotEmpty()) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -206,7 +223,9 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 Button(
                     onClick = ::launchSearch,
                     enabled = !vm.loading,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations GPL") }
                 OutlinedButton(
                     onClick = {
@@ -217,6 +236,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         ))
                     },
                     enabled = !vm.loading,
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(vertical = 12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -329,10 +350,15 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         FilterChip(vm.sortMode == SortMode.PRICE, { vm.sortMode = SortMode.PRICE },
                             label = { Text("Prix") })
                     }
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                    val cheapest = results.mapNotNull { it.station.gplPrice }.minOrNull()
+                    LazyColumn(
+                        Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
-                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs) { navTarget = s }
-                            HorizontalDivider()
+                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs,
+                                cheapest != null && s.station.gplPrice == cheapest) { navTarget = s }
                         }
                     }
                 } else {
@@ -366,10 +392,15 @@ private fun PlaceInput(
             trailingIcon = trailing,
             keyboardOptions = KeyboardOptions(imeAction = imeAction),
             keyboardActions = KeyboardActions(onSearch = { onImeDone() }, onDone = { onImeDone() }),
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         if (field.suggestions.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
+            ElevatedCard(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 field.suggestions.forEach { p ->
                     Text(p.label, Modifier.fillMaxWidth().clickable { onSelect(field, p) }.padding(12.dp))
                 }
@@ -387,72 +418,117 @@ private fun StationRow(
     around: Boolean,
     plan: com.gplroute.app.data.FuelPlan?,
     fs: com.gplroute.app.data.FuelSettings?,
+    isCheapest: Boolean,
     onNavigate: () -> Unit,
 ) {
     val st = s.station
     val stale = PriceAge.isStale(st.gplUpdated)
     val hhmm = passage.format(DateTimeFormatter.ofPattern("HH'h'mm"))
     val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onNavigate).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val stop = plan != null && plan.stops.any { it.station.id == st.id }
+    ElevatedCard(
+        onClick = onNavigate,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.weight(1f)) {
-            val where = when {
-                around -> "à ${formatKm(s.distanceFromStartM)} de toi (à vol d'oiseau)"
-                remainingM != null -> "dans ${formatKm(remainingM.coerceAtLeast(0.0))} · à ${formatKm(s.distanceToRouteM)} du trajet"
-                else -> "km ${"%.0f".format(s.distanceFromStartM / 1000)} · à ${formatKm(s.distanceToRouteM)} du trajet"
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val where = when {
+                        around -> "à ${formatKm(s.distanceFromStartM)} de toi"
+                        remainingM != null -> "dans ${formatKm(remainingM.coerceAtLeast(0.0))}"
+                        else -> "km ${"%.0f".format(s.distanceFromStartM / 1000)}"
+                    }
+                    Text(
+                        where + (if (!around) " · à ${formatKm(s.distanceToRouteM)} du trajet" else "") +
+                            (if (st.onHighway) " · autoroute" else ""),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        name ?: st.address,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        (if (name != null) st.address + ", " else "") + "${st.postalCode} ${st.city}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                PricePill(st.gplPrice, stale, isCheapest)
             }
-            Text(where + if (st.onHighway) " · autoroute" else "",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            if (plan != null && plan.stops.any { it.station.id == st.id }) {
-                Text("⛽ Plein conseillé ici", fontWeight = FontWeight.Bold, color = Color(0xFFE67800))
-            }
-            name?.let { Text(it, fontWeight = FontWeight.Bold) }
-            Text(st.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
-            Text("${st.postalCode} ${st.city}", style = MaterialTheme.typography.bodySmall)
-            when {
-                st.automate24 -> Text("Automate 24h/24 · passage vers $hhmm",
-                    style = MaterialTheme.typography.bodySmall, color = OpenGreen)
-                open == true -> Text("Ouvert à ton passage vers $hhmm",
-                    style = MaterialTheme.typography.bodySmall, color = OpenGreen)
-                open == false -> Text("Fermé à ton passage vers $hhmm",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Bold)
-                else -> Text("Horaires inconnus · passage vers $hhmm", style = MaterialTheme.typography.bodySmall)
+            // Badges d'état
+            Row(
+                Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stop) StatusBadge("⛽ Plein conseillé", Brand.Orange, Color.White)
+                when {
+                    st.automate24 -> StatusBadge("24h/24 · passage $hhmm", Brand.OpenGreen.copy(alpha = 0.14f), Brand.OpenGreen)
+                    open == true -> StatusBadge("Ouvert à $hhmm", Brand.OpenGreen.copy(alpha = 0.14f), Brand.OpenGreen)
+                    open == false -> StatusBadge("Fermé à $hhmm", MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.onErrorContainer)
+                    else -> StatusBadge("Horaires inconnus · $hhmm", MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isCheapest && !stale) StatusBadge("Le moins cher", MaterialTheme.colorScheme.secondaryContainer,
+                    MaterialTheme.colorScheme.onSecondaryContainer)
             }
             val left = plan?.rangeAtStation?.get(st.id)
             if (left != null && fs != null) {
                 if (left < 0) {
                     Text("Hors de portée avec ton niveau actuel", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error)
+                        color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
                 } else {
                     val liters = (fs.tankL - fs.litersForM(left)).coerceIn(0.0, fs.tankL)
                     Text(
                         "En arrivant : ~${(left / 1000).toInt()} km d'autonomie" +
                             (st.gplPrice?.let { " · plein ≈ %.0f € (%.0f L)".format(Locale.FRANCE, liters * it, liters) } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
             st.gplUpdated?.let {
                 Text(
-                    (if (stale) "Prix ancien, du " else "Prix mis à jour le ") + formatDate(it),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (stale) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    (if (stale) "Dernier prix transmis le " else "Prix du ") + formatDate(it),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
-        Text(
-            st.gplPrice?.let { "%.3f €".format(Locale.FRANCE, it) } ?: "prix ?",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (stale) Color.Gray else Color.Unspecified,
-        )
     }
 }
 
-private val OpenGreen = Color(0xFF2E7D32)
+@Composable
+private fun PricePill(price: Double?, stale: Boolean, cheapest: Boolean) {
+    val bg = when {
+        stale || price == null -> MaterialTheme.colorScheme.surfaceVariant
+        cheapest -> Brand.Orange
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val fg = if (stale || price == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
+    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.small) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(price?.let { "%.3f".format(Locale.FRANCE, it) } ?: "?", style = MaterialTheme.typography.titleLarge)
+            Text("€/L", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(text: String, bg: Color, fg: Color) {
+    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.extraSmall) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+}
+
+private val OpenGreen = Brand.OpenGreen
 
 @Composable
 private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.app.data.FuelSettings, names: Map<String, String>) {

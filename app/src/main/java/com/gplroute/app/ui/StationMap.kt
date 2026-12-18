@@ -228,8 +228,8 @@ private class MapHolder(ctx: Context) {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 stale -> Color.rgb(140, 140, 140)       // prix de plus de 7 jours
-                cheapest -> Color.rgb(230, 120, 0)
-                else -> Color.rgb(46, 125, 50)
+                cheapest -> Color.rgb(240, 138, 0)
+                else -> Color.rgb(19, 138, 74)
             }
         }
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
