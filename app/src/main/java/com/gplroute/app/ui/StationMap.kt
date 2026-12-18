@@ -83,6 +83,8 @@ fun StationMap(
     names: Map<String, String>,
     style: MapStyle,
     onStyle: (MapStyle) -> Unit,
+    fitKey: Int,
+    onStationClick: (StationOnRoute) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
@@ -102,7 +104,7 @@ fun StationMap(
         AndroidView(
             modifier = Modifier.fillMaxSize().clipToBounds(),
             factory = { holder.map },
-            update = { holder.update(routes, selected, stations, names, style) },
+            update = { holder.update(routes, selected, stations, names, style, fitKey, onStationClick) },
         )
         Row(
             Modifier.align(Alignment.TopCenter).padding(8.dp),
@@ -144,11 +146,14 @@ private class MapHolder(ctx: Context) {
         zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
     }
     val myLocation = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
-    private var lastRoutes: List<Route>? = null
+    private var lastFit: Int? = null
     private var lastStyle: MapStyle? = null
     private val density = ctx.resources.displayMetrics.density
 
-    fun update(routes: List<Route>, selected: Int, stations: List<StationOnRoute>, names: Map<String, String>, style: MapStyle) {
+    fun update(
+        routes: List<Route>, selected: Int, stations: List<StationOnRoute>, names: Map<String, String>,
+        style: MapStyle, fitKey: Int, onStationClick: (StationOnRoute) -> Unit,
+    ) {
         if (style != lastStyle) {
             map.setTileSource(style.tiles())
             lastStyle = style
@@ -183,6 +188,7 @@ private class MapHolder(ctx: Context) {
                 val stale = com.gplroute.app.data.PriceAge.isStale(st.gplUpdated)
                 icon = labelIcon(name ?: st.city, price, st.gplPrice != null && st.gplPrice == cheapest && !stale, stale)
                 title = "${name ?: "Station"} : GPL $price"
+                setOnMarkerClickListener { _, _ -> onStationClick(s); true }
                 snippet = "${st.address}, ${st.postalCode} ${st.city}<br>km %.0f du trajet".format(s.distanceFromStartM / 1000)
             })
         }
@@ -193,10 +199,11 @@ private class MapHolder(ctx: Context) {
         }
         map.invalidate()
 
-        // Recadrage seulement quand les itinéraires changent (pas à chaque changement de fond).
-        if (routes !== lastRoutes) {
-            lastRoutes = routes
+        // Recadrage seulement après une nouvelle recherche (pas à chaque changement de fond).
+        if (fitKey != lastFit) {
+            lastFit = fitKey
             val all = routes.flatMap { r -> r.points.map { GeoPoint(it.lat, it.lon) } }
+                .ifEmpty { stations.map { GeoPoint(it.station.position.lat, it.station.position.lon) } }
             if (all.size >= 2) {
                 val box = BoundingBox.fromGeoPoints(all)
                 map.post { map.zoomToBoundingBox(box.increaseByScale(1.15f), false) }

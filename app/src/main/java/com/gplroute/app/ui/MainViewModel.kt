@@ -53,6 +53,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var tripJob: Job? = null
     private var searchTime: LocalDateTime = LocalDateTime.now()
 
+    /** Mode « autour de moi » : stations proches de la position, sans itinéraire. */
+    var aroundMe by mutableStateOf(false)
+        private set
+    private var aroundList by mutableStateOf<List<StationOnRoute>>(emptyList())
+    private val aroundRadiusM = 50_000.0
+
     /** Stations en rupture de GPL masquées sur l'itinéraire choisi. */
     var hiddenRuptures by mutableStateOf(0)
         private set
@@ -101,6 +107,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val results: List<StationOnRoute>
         get() {
+            if (aroundMe) return when (sortMode) {
+                SortMode.ROUTE_ORDER -> aroundList
+                SortMode.PRICE -> aroundList.sortedBy { it.station.gplPrice ?: Double.MAX_VALUE }
+            }
             val cur = currentAlongM
             val ahead = if (tripActive && cur != null) found.filter { it.distanceFromStartM >= cur - 300 } else found
             return when (sortMode) {
@@ -111,6 +121,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Heure estimée de passage à la station (selon la durée de l'itinéraire). */
     fun passageTime(s: StationOnRoute): LocalDateTime {
+        // Autour de moi : distance à vol d'oiseau x 1,3, à 60 km/h de moyenne.
+        if (aroundMe) return LocalDateTime.now().plusSeconds((s.distanceFromStartM * 1.3 / (60_000.0 / 3600)).toLong())
         val r = route ?: return LocalDateTime.now()
         val len = r.points.let { indexedRoutes.getOrNull(selectedRoute)?.lengthM } ?: r.distanceM
         if (len <= 0) return LocalDateTime.now()
@@ -125,6 +137,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Distance restante jusqu'à la station en mode « en route », sinon null. */
     fun remainingM(s: StationOnRoute): Double? =
         currentAlongM?.takeIf { tripActive }?.let { s.distanceFromStartM - it }
+
+    /** Destination finale (pour la navigation « station puis destination »). */
+    val destination: Place? get() = if (aroundMe) null else to.selected
+
+    fun searchAroundMe() {
+        if (loading) return
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                status = "Recherche de ta position…"
+                val pos = LocationHelper.current(getApplication())
+                    ?: throw IllegalStateException("Position introuvable. Vérifie que la localisation est activée.")
+                status = "Chargement des stations GPL…"
+                val res = repo.load()
+                lastStations = res.stations
+                val (ok, ruptures) = res.stations.partition { it.gplRupture == null }
+                fun near(list: List<com.gplroute.app.data.Station>) = list.mapNotNull { st ->
+                    val d = IndexedRoute.haversine(pos, st.position)
+                    if (d <= aroundRadiusM) StationOnRoute(st, d, d) else null
+                }.sortedBy { it.distanceFromStartM }
+                val found = withContext(Dispatchers.Default) { near(ok).take(40) }
+                hiddenRuptures = withContext(Dispatchers.Default) { near(ruptures).size }
+                stopTrip()
+                routes = emptyList()
+                indexedRoutes = emptyList()
+                foundPerRoute = emptyList()
+                aroundList = found
+                aroundMe = true
+                searchCount++
+                status = null
+                loadNames(found)
+            } catch (e: Exception) {
+                status = null
+                error = e.message ?: e.toString()
+            } finally {
+                loading = false
+            }
+        }
+    }
 
     fun startTrip() {
         if (tripActive) return
@@ -265,6 +317,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 stopTrip()
                 searchTime = LocalDateTime.now()
                 selectedRoute = 0
+                aroundMe = false
                 routes = rs
                 searchCount++
                 status = "Chargement des stations GPL…"
@@ -294,13 +347,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             hiddenRuptures = withContext(Dispatchers.Default) {
                 irs.getOrNull(selectedRoute)?.let { StationFinder.alongRoute(it, ruptures, r).size } ?: 0
             }
-            loadNames()
+            loadNames(foundPerRoute.flatten())
         }
     }
 
     /** Cherche les noms des stations trouvées qui n'en ont pas encore (par paquets de 40). */
-    private suspend fun loadNames() {
-        val todo = foundPerRoute.flatten().map { it.station }.distinctBy { it.id }
+    private suspend fun loadNames(list: List<StationOnRoute>) {
+        val todo = list.map { it.station }.distinctBy { it.id }
             .filter { it.id !in namesTried }
         todo.chunked(40).forEach { chunk ->
             namesTried += chunk.map { it.id }

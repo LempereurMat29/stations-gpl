@@ -70,6 +70,17 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.useMyPosition() }
+    val aroundPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted -> if (granted.values.any { it }) vm.searchAroundMe() }
+    fun hasLocation() = androidx.core.content.ContextCompat.checkSelfPermission(
+        context, Manifest.permission.ACCESS_FINE_LOCATION,
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    // Station choisie pour la navigation (ouvre le choix Google Maps / Waze / autre).
+    var navTarget by remember { mutableStateOf<StationOnRoute?>(null) }
+    navTarget?.let { t ->
+        NavigationDialog(t, vm.stationNames[t.station.id], vm.destination) { navTarget = null }
+    }
     val tripPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.startTrip() }
@@ -80,16 +91,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     ) { mapPermTick++ }
 
     Scaffold(topBar = {
-        if (formExpanded || vm.routes.isEmpty()) TopAppBar(title = { Text("Stations GPL sur mon trajet") })
+        if (formExpanded || vm.searchCount == 0) TopAppBar(title = { Text("Stations GPL sur mon trajet") })
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (!formExpanded && vm.routes.isNotEmpty() && !vm.loading) {
+            if (!formExpanded && vm.searchCount > 0 && !vm.loading) {
                 // Résumé compact de la recherche.
                 Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            listOfNotNull(
+                            if (vm.aroundMe) "Autour de moi · ${vm.results.size} stations à moins de 50 km" else listOfNotNull(
                                 vm.from.text.substringBefore(','),
                                 vm.via.text.takeIf { it.isNotBlank() }?.substringBefore(','),
                                 vm.to.text.substringBefore(','),
@@ -99,7 +110,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = vm::toggleFavorite) {
+                        if (!vm.aroundMe) IconButton(onClick = vm::toggleFavorite) {
                             Text(if (vm.isFavorite()) "★" else "☆", style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary)
                         }
@@ -166,6 +177,21 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     enabled = !vm.loading,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations GPL") }
+                OutlinedButton(
+                    onClick = {
+                        hideKeyboard()
+                        if (hasLocation()) vm.searchAroundMe() else aroundPermLauncher.launch(arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ))
+                    },
+                    enabled = !vm.loading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Stations GPL autour de moi")
+                }
 
                 vm.status?.let {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -180,9 +206,15 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             }
 
             val route = vm.route
-            if (route != null && !vm.loading) {
+            if ((route != null || vm.aroundMe) && !vm.loading) {
                 val results = vm.results
-                if (vm.routes.size > 1) {
+                if (vm.aroundMe) {
+                    if (vm.hiddenRuptures > 0) Text(
+                        "${vm.hiddenRuptures} en rupture de GPL masquée${if (vm.hiddenRuptures > 1) "s" else ""}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                } else if (vm.routes.size > 1) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -207,14 +239,14 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 } else {
-                    Text(
+                    if (route != null) Text(
                         "Trajet ${"%.0f".format(route.distanceM / 1000)} km, ${formatDuration(route.durationS)} : " +
                             "${results.size} station${if (results.size > 1) "s" else ""} GPL",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
-                Row(
+                if (!vm.aroundMe) Row(
                     Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -259,19 +291,20 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 if (tab == 0) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(vm.sortMode == SortMode.ROUTE_ORDER, { vm.sortMode = SortMode.ROUTE_ORDER },
-                            label = { Text("Ordre du trajet") })
+                            label = { Text(if (vm.aroundMe) "Distance" else "Ordre du trajet") })
                         FilterChip(vm.sortMode == SortMode.PRICE, { vm.sortMode = SortMode.PRICE },
                             label = { Text("Prix") })
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
-                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s)) { openNavigation(context, s, vm.stationNames[s.station.id]) }
+                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe) { navTarget = s }
                             HorizontalDivider()
                         }
                     }
                 } else {
                     key(mapPermTick) {
                     StationMap(vm.routes, vm.selectedRoute, results, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
+                        vm.searchCount, { navTarget = it },
                         Modifier.fillMaxWidth().weight(1f))
                     }
                 }
@@ -317,6 +350,7 @@ private fun StationRow(
     name: String?,
     remainingM: Double?,
     passage: java.time.LocalDateTime,
+    around: Boolean,
     onNavigate: () -> Unit,
 ) {
     val st = s.station
@@ -328,9 +362,12 @@ private fun StationRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            val where = if (remainingM != null) "dans ${formatKm(remainingM.coerceAtLeast(0.0))}"
-                else "km ${"%.0f".format(s.distanceFromStartM / 1000)}"
-            Text("$where · à ${formatKm(s.distanceToRouteM)} du trajet" + if (st.onHighway) " · autoroute" else "",
+            val where = when {
+                around -> "à ${formatKm(s.distanceFromStartM)} de toi (à vol d'oiseau)"
+                remainingM != null -> "dans ${formatKm(remainingM.coerceAtLeast(0.0))} · à ${formatKm(s.distanceToRouteM)} du trajet"
+                else -> "km ${"%.0f".format(s.distanceFromStartM / 1000)} · à ${formatKm(s.distanceToRouteM)} du trajet"
+            }
+            Text(where + if (st.onHighway) " · autoroute" else "",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             name?.let { Text(it, fontWeight = FontWeight.Bold) }
             Text(st.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
@@ -364,10 +401,48 @@ private fun StationRow(
 
 private val OpenGreen = Color(0xFF2E7D32)
 
-private fun openNavigation(context: android.content.Context, s: StationOnRoute, name: String?) {
-    val p = s.station.position
-    val uri = Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode("GPL " + (name ?: s.station.address))})")
-    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Aller à la station"))
+@Composable
+private fun NavigationDialog(t: StationOnRoute, name: String?, destination: Place?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val p = t.station.position
+    val title = name ?: t.station.address
+    fun open(uri: String, pkg: String? = null, chooser: Boolean = false) {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply { if (pkg != null) setPackage(pkg) }
+        try {
+            context.startActivity(if (chooser) Intent.createChooser(i, "Aller à la station") else i)
+        } catch (e: android.content.ActivityNotFoundException) {
+            if (pkg != null) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
+                .onFailure { android.widget.Toast.makeText(context, "Appli introuvable", android.widget.Toast.LENGTH_SHORT).show() }
+        }
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Aller à $title") },
+        text = {
+            Column {
+                if (destination != null) {
+                    TextButton(onClick = {
+                        val d = destination.position
+                        open("https://www.google.com/maps/dir/?api=1&travelmode=driving" +
+                            "&destination=${d.lat},${d.lon}&waypoints=${p.lat},${p.lon}", "com.google.android.apps.maps")
+                    }) { Text("Google Maps : station puis ${destination.label.substringBefore(',')}") }
+                }
+                TextButton(onClick = {
+                    open("https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${p.lat},${p.lon}",
+                        "com.google.android.apps.maps")
+                }) { Text("Google Maps : vers la station") }
+                TextButton(onClick = {
+                    open("https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes", "com.waze")
+                }) { Text("Waze : vers la station") }
+                TextButton(onClick = {
+                    open("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode("GPL " + title)})", chooser = true)
+                }) { Text("Autre application…") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
 
 private fun formatKm(m: Double) = if (m < 1000) "${(m / 10).toInt() * 10} m" else "%.1f km".format(Locale.FRANCE, m / 1000)
