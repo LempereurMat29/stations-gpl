@@ -1,0 +1,115 @@
+package com.gplroute.app.data
+
+import com.gplroute.app.geo.LatLon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Accès aux services web gratuits utilisés par l'appli. */
+object Api {
+    private const val USER_AGENT = "StationsGPL-Android/1.0 (usage personnel)"
+
+    /** Géocodage IGN Géoplateforme (successeur de l'API Adresse, sans clé). */
+    private const val GEOCODE_URL = "https://data.geopf.fr/geocodage/search"
+
+    /** Serveur public OSRM (sans clé, usage modéré). */
+    private const val OSRM_URL = "https://router.project-osrm.org/route/v1/driving/"
+
+    /** Flux officiel des prix des carburants (data.economie.gouv.fr). */
+    private const val FUEL_URL =
+        "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/" +
+            "prix-des-carburants-en-france-flux-instantane-v2/exports/json"
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun get(url: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 60_000
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "application/json")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200)
+                throw IOException("HTTP $code sur ${URL(url).host}${if (err != null) " : $err" else ""}")
+            }
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun geocode(query: String, limit: Int = 5): List<Place> = withContext(Dispatchers.IO) {
+        val json = JSONObject(get("$GEOCODE_URL?q=${enc(query)}&limit=$limit"))
+        val features = json.optJSONArray("features") ?: JSONArray()
+        (0 until features.length()).mapNotNull { i ->
+            val f = features.getJSONObject(i)
+            val c = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: return@mapNotNull null
+            val label = f.optJSONObject("properties")?.optString("label").orEmpty()
+            Place(label, LatLon(c.getDouble(1), c.getDouble(0)))
+        }
+    }
+
+    suspend fun route(from: LatLon, to: LatLon): Route = withContext(Dispatchers.IO) {
+        val url = OSRM_URL + "${from.lon},${from.lat};${to.lon},${to.lat}" +
+            "?overview=full&geometries=geojson"
+        val json = JSONObject(get(url))
+        if (json.optString("code") != "Ok") {
+            throw IOException("Itinéraire introuvable (${json.optString("message", json.optString("code"))})")
+        }
+        val r = json.getJSONArray("routes").getJSONObject(0)
+        val coords = r.getJSONObject("geometry").getJSONArray("coordinates")
+        val pts = (0 until coords.length()).map {
+            val c = coords.getJSONArray(it)
+            LatLon(c.getDouble(1), c.getDouble(0))
+        }
+        Route(pts, r.optDouble("distance"), r.optDouble("duration"))
+    }
+
+    /** Texte JSON brut de toutes les stations vendant du GPLc (mis en cache par l'appli). */
+    suspend fun gplStationsRaw(): String = withContext(Dispatchers.IO) {
+        val where = enc("gplc_prix is not null")
+        val select = enc("id,adresse,ville,cp,geom,latitude,longitude,gplc_prix,gplc_maj")
+        get("$FUEL_URL?where=$where&select=$select")
+    }
+
+    fun parseStations(raw: String): List<Station> {
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).mapNotNull { i -> parseStation(arr.getJSONObject(i)) }
+    }
+
+    private fun parseStation(o: JSONObject): Station? {
+        val pos = o.optJSONObject("geom")?.let { g ->
+            val lat = g.optDouble("lat")
+            val lon = g.optDouble("lon")
+            if (lat.isNaN() || lon.isNaN()) null else LatLon(lat, lon)
+        } ?: run {
+            // Ancien format : coordonnées multipliées par 100 000.
+            val lat = o.optString("latitude").toDoubleOrNull()
+            val lon = o.optString("longitude").toDoubleOrNull()
+            if (lat == null || lon == null) null else LatLon(lat / 100_000.0, lon / 100_000.0)
+        } ?: return null
+
+        val price = when (val p = o.opt("gplc_prix")) {
+            is Number -> p.toDouble()
+            is String -> p.replace(',', '.').toDoubleOrNull()
+            else -> null
+        }?.let { if (it > 100) it / 1000.0 else it } // certains flux donnent le prix en millièmes d'euro
+
+        return Station(
+            id = o.opt("id")?.toString().orEmpty(),
+            address = o.optString("adresse").trim(),
+            city = o.optString("ville").trim(),
+            postalCode = o.optString("cp").trim(),
+            position = pos,
+            gplPrice = price,
+            gplUpdated = o.optString("gplc_maj").takeIf { it.isNotBlank() && it != "null" },
+        )
+    }
+}
