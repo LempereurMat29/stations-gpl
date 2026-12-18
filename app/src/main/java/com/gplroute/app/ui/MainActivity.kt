@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.text.KeyboardOptions
@@ -118,7 +120,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     }
                 }
             } else
-            Column(Modifier.padding(horizontal = 16.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 if (vm.favorites.isNotEmpty()) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -171,6 +173,35 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         valueRange = 1f..20f,
                         steps = 18,
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = vm.fuelEnabled, onCheckedChange = vm::setFuelEnabled)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Calculer mon autonomie GPL")
+                }
+                if (vm.fuelEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = vm.tankText, onValueChange = vm::setTank,
+                            label = { Text("Réservoir (L)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = vm.consoText, onValueChange = vm::setConso,
+                            label = { Text("Conso (L/100)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { hideKeyboard() }),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    val fs = vm.fuelSettings
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Niveau : ${vm.levelPct.toInt()} %" +
+                            (fs?.let { " (${(it.startRangeM / 1000).toInt()} km)" } ?: ""),
+                            Modifier.width(170.dp))
+                        Slider(value = vm.levelPct, onValueChange = vm::setLevel, valueRange = 0f..100f, steps = 19)
+                    }
                 }
                 Button(
                     onClick = ::launchSearch,
@@ -246,6 +277,9 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
+                val plan = vm.fuelPlan
+                val fs = vm.fuelSettings
+                if (plan != null && fs != null) FuelSummary(plan, fs, vm.stationNames)
                 if (!vm.aroundMe) Row(
                     Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -297,7 +331,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
-                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe) { navTarget = s }
+                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs) { navTarget = s }
                             HorizontalDivider()
                         }
                     }
@@ -351,6 +385,8 @@ private fun StationRow(
     remainingM: Double?,
     passage: java.time.LocalDateTime,
     around: Boolean,
+    plan: com.gplroute.app.data.FuelPlan?,
+    fs: com.gplroute.app.data.FuelSettings?,
     onNavigate: () -> Unit,
 ) {
     val st = s.station
@@ -369,6 +405,9 @@ private fun StationRow(
             }
             Text(where + if (st.onHighway) " · autoroute" else "",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            if (plan != null && plan.stops.any { it.station.id == st.id }) {
+                Text("⛽ Plein conseillé ici", fontWeight = FontWeight.Bold, color = Color(0xFFE67800))
+            }
             name?.let { Text(it, fontWeight = FontWeight.Bold) }
             Text(st.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
             Text("${st.postalCode} ${st.city}", style = MaterialTheme.typography.bodySmall)
@@ -381,6 +420,20 @@ private fun StationRow(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     fontWeight = FontWeight.Bold)
                 else -> Text("Horaires inconnus · passage vers $hhmm", style = MaterialTheme.typography.bodySmall)
+            }
+            val left = plan?.rangeAtStation?.get(st.id)
+            if (left != null && fs != null) {
+                if (left < 0) {
+                    Text("Hors de portée avec ton niveau actuel", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                } else {
+                    val liters = (fs.tankL - fs.litersForM(left)).coerceIn(0.0, fs.tankL)
+                    Text(
+                        "En arrivant : ~${(left / 1000).toInt()} km d'autonomie" +
+                            (st.gplPrice?.let { " · plein ≈ %.0f € (%.0f L)".format(Locale.FRANCE, liters * it, liters) } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             st.gplUpdated?.let {
                 Text(
@@ -400,6 +453,36 @@ private fun StationRow(
 }
 
 private val OpenGreen = Color(0xFF2E7D32)
+
+@Composable
+private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.app.data.FuelSettings, names: Map<String, String>) {
+    val warn = plan.arrivalRangeM == null
+    Surface(
+        color = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            val stops = plan.stops
+            Text(
+                when {
+                    stops.isEmpty() && !warn -> "⛽ Pas de plein nécessaire"
+                    stops.isEmpty() -> "⚠ Aucune station GPL atteignable à temps"
+                    else -> "⛽ ${stops.size} plein${if (stops.size > 1) "s" else ""} conseillé${if (stops.size > 1) "s" else ""} : " +
+                        stops.joinToString(", ") { (names[it.station.id] ?: it.station.city) + " (km ${(it.distanceFromStartM / 1000).toInt()})" }
+                },
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                if (warn) "Au-delà du km ${((plan.shortfallFromM ?: 0.0) / 1000).toInt()}, plus de station GPL à portée : fin du trajet à l'essence."
+                else "Il te restera ~${((plan.arrivalRangeM ?: 0.0) / 1000).toInt()} km d'autonomie GPL à l'arrivée " +
+                    "(réserve de ${fs.reserveKm.toInt()} km gardée, plein = ${(fs.fullRangeM / 1000).toInt()} km).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
 
 @Composable
 private fun NavigationDialog(t: StationOnRoute, name: String?, destination: Place?, onDismiss: () -> Unit) {

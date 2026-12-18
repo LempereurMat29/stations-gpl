@@ -8,6 +8,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gplroute.app.data.Api
 import com.gplroute.app.data.Favorite
+import com.gplroute.app.data.FuelPlan
+import com.gplroute.app.data.FuelPlanner
+import com.gplroute.app.data.FuelSettings
 import com.gplroute.app.data.FavoritesStore
 import java.time.LocalDateTime
 import com.gplroute.app.data.LocationHelper
@@ -37,6 +40,43 @@ enum class SortMode { ROUTE_ORDER, PRICE }
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = StationRepository(app)
     private val favStore = FavoritesStore(app)
+
+    // --- Autonomie (réglages gardés dans les préférences) ---
+    private val prefs = app.getSharedPreferences("vehicule", android.content.Context.MODE_PRIVATE)
+    var fuelEnabled by mutableStateOf(prefs.getBoolean("actif", false))
+        private set
+    var tankText by mutableStateOf(prefs.getString("reservoir", "40") ?: "40")
+        private set
+    var consoText by mutableStateOf(prefs.getString("conso", "9") ?: "9")
+        private set
+    var levelPct by mutableStateOf(prefs.getFloat("niveau", 50f))
+        private set
+
+    fun setFuelEnabled(v: Boolean) { fuelEnabled = v; prefs.edit().putBoolean("actif", v).apply() }
+    fun setTank(v: String) { tankText = v; prefs.edit().putString("reservoir", v).apply() }
+    fun setConso(v: String) { consoText = v; prefs.edit().putString("conso", v).apply() }
+    fun setLevel(v: Float) { levelPct = v; prefs.edit().putFloat("niveau", v).apply() }
+
+    val fuelSettings: FuelSettings?
+        get() {
+            if (!fuelEnabled) return null
+            val tank = tankText.replace(',', '.').toDoubleOrNull() ?: return null
+            val conso = consoText.replace(',', '.').toDoubleOrNull() ?: return null
+            if (tank <= 0 || conso <= 0) return null
+            return FuelSettings(tank, conso, levelPct.toDouble())
+        }
+
+    /** Plan des pleins sur l'itinéraire choisi (stations fermées à l'heure de passage exclues). */
+    val fuelPlan: FuelPlan?
+        get() {
+            val fs = fuelSettings ?: return null
+            if (aroundMe) return null
+            val len = indexedRoutes.getOrNull(selectedRoute)?.lengthM ?: return null
+            val usable = found.filter { s ->
+                s.station.automate24 || s.station.hours?.isOpenAt(passageTime(s)) != false
+            }
+            return FuelPlanner.plan(len, usable, fs)
+        }
 
     /** Trajets favoris. */
     var favorites by mutableStateOf(favStore.load())

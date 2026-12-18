@@ -106,3 +106,33 @@ class StationInfoTest {
         assertEquals(false, com.gplroute.app.data.PriceAge.isStale(null, now))
     }
 }
+
+class FuelPlannerTest {
+    private fun st(id: String, km: Double) = com.gplroute.app.data.StationOnRoute(
+        com.gplroute.app.data.Station(id, "", "", "", LatLon(0.0, 0.0), 1.0, null), 0.0, km * 1000)
+
+    // 40 L à 10 L/100 = 400 km d'autonomie pleine ; réserve 30 km
+    private fun settings(level: Double) = com.gplroute.app.data.FuelSettings(40.0, 10.0, level)
+
+    @Test fun noStopNeeded() {
+        val p = com.gplroute.app.data.FuelPlanner.plan(300_000.0, listOf(st("a", 100.0)), settings(100.0))
+        assertTrue(p.stops.isEmpty())
+        assertEquals(100_000.0, p.arrivalRangeM!!, 1.0)
+    }
+
+    @Test fun picksFarthestReachableStation() {
+        // départ à 50 % = 200 km : atteignables a (80) et b (160), pas c (250)
+        val stations = listOf(st("a", 80.0), st("b", 160.0), st("c", 250.0), st("d", 500.0))
+        val p = com.gplroute.app.data.FuelPlanner.plan(600_000.0, stations, settings(50.0))
+        assertEquals(listOf("b", "d"), p.stops.map { it.station.id })
+        assertEquals(40_000.0, p.rangeAtStation["b"]!!, 1.0)
+        assertTrue(p.arrivalRangeM!! > 0)
+    }
+
+    @Test fun shortfallWhenNoStationInReach() {
+        val p = com.gplroute.app.data.FuelPlanner.plan(800_000.0, listOf(st("a", 600.0)), settings(50.0))
+        assertNull(p.arrivalRangeM)
+        assertEquals(170_000.0, p.shortfallFromM!!, 1.0)
+        assertTrue(p.rangeAtStation["a"]!! < 0)
+    }
+}
