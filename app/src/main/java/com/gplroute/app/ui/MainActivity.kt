@@ -36,6 +36,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gplroute.app.data.Place
+import com.gplroute.app.data.SavedPlace
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.focus.onFocusChanged
 import com.gplroute.app.data.PriceAge
 import androidx.compose.ui.graphics.Color
 import com.gplroute.app.data.StationOnRoute
@@ -78,6 +81,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     fun hasLocation() = androidx.core.content.ContextCompat.checkSelfPermission(
         context, Manifest.permission.ACCESS_FINE_LOCATION,
     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    // Lieu à enregistrer (ouvre le choix du nom).
+    var placeToSave by remember { mutableStateOf<Place?>(null) }
+    placeToSave?.let { p ->
+        SavePlaceDialog(p, onSave = { name -> vm.savePlace(name, p); placeToSave = null }) { placeToSave = null }
+    }
     // Station choisie pour la navigation (ouvre le choix Google Maps / Waze / autre).
     var navTarget by remember { mutableStateOf<StationOnRoute?>(null) }
     navTarget?.let { t ->
@@ -156,7 +164,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 }
-                PlaceInput("Départ", vm.from, vm::onTextChanged, vm::select) {
+                PlaceInput("Départ", vm.from, vm::onTextChanged, vm::select,
+                    saved = vm.savedPlaces, onSaveRequest = { placeToSave = it }, onDeleteSaved = vm::deletePlace) {
                     IconButton(onClick = {
                         permLauncher.launch(arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -164,7 +173,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         ))
                     }) { Icon(Icons.Filled.LocationOn, contentDescription = "Ma position") }
                 }
-                PlaceInput("Étape (facultatif)", vm.via, vm::onTextChanged, vm::select) {
+                PlaceInput("Étape (facultatif)", vm.via, vm::onTextChanged, vm::select,
+                    saved = vm.savedPlaces, onSaveRequest = { placeToSave = it }, onDeleteSaved = vm::deletePlace) {
                     if (vm.via.text.isNotEmpty()) {
                         IconButton(onClick = vm::clearVia) {
                             Icon(Icons.Filled.Clear, contentDescription = "Retirer l'étape")
@@ -176,6 +186,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     onSelect = { f, p -> vm.select(f, p); hideKeyboard() },
                     imeAction = ImeAction.Search,
                     onImeDone = ::launchSearch,
+                    saved = vm.savedPlaces, onSaveRequest = { placeToSave = it }, onDeleteSaved = vm::deletePlace,
                 ) {
                     IconButton(onClick = vm::swap) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Inverser départ et arrivée")
@@ -374,6 +385,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun PlaceInput(
     label: String,
     field: PlaceField,
@@ -381,8 +393,13 @@ private fun PlaceInput(
     onSelect: (PlaceField, Place) -> Unit,
     imeAction: ImeAction = ImeAction.Next,
     onImeDone: () -> Unit = {},
+    saved: List<SavedPlace> = emptyList(),
+    onSaveRequest: (Place) -> Unit = {},
+    onDeleteSaved: (SavedPlace) -> Unit = {},
     trailing: @Composable () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     Column {
         OutlinedTextField(
             value = field.text,
@@ -397,8 +414,46 @@ private fun PlaceInput(
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         )
+        // Raccourcis vers les lieux enregistrés, et bouton pour enregistrer le lieu choisi.
+        val sel = field.selected
+        val canSave = sel != null && sel.label != "Ma position" && saved.none { it.place == sel }
+        if ((focused || field.text.isEmpty()) && (saved.isNotEmpty() || canSave)) {
+            Row(
+                Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                saved.forEach { sp ->
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.combinedClickable(
+                            onClick = { onSelect(field, sp.place) },
+                            onLongClick = {
+                                onDeleteSaved(sp)
+                                android.widget.Toast.makeText(context, "« ${sp.name} » supprimé", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                        ),
+                    ) {
+                        Text("${sp.emoji} ${sp.name}", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+                if (canSave && sel != null) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.clickable { onSaveRequest(sel) },
+                    ) {
+                        Text("＋ Enregistrer ce lieu", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
         if (field.suggestions.isNotEmpty()) {
             ElevatedCard(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 field.suggestions.forEach { p ->
@@ -558,6 +613,33 @@ private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.a
             )
         }
     }
+}
+
+@Composable
+private fun SavePlaceDialog(place: Place, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var custom by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enregistrer ce lieu") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(place.label, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { onSave("Domicile") }) { Text("🏠 Domicile") }
+                    FilledTonalButton(onClick = { onSave("Travail") }) { Text("💼 Travail") }
+                }
+                OutlinedTextField(
+                    value = custom, onValueChange = { custom = it },
+                    label = { Text("Autre nom (ex. Parents)") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(custom) }, enabled = custom.isNotBlank()) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
 
 @Composable

@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gplroute.app.data.Api
 import com.gplroute.app.data.Favorite
+import com.gplroute.app.data.SavedPlace
+import com.gplroute.app.data.SavedPlacesStore
 import com.gplroute.app.data.FuelPlan
 import com.gplroute.app.data.FuelPlanner
 import com.gplroute.app.data.FuelSettings
@@ -77,6 +79,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             return FuelPlanner.plan(len, usable, fs)
         }
+
+    // --- Lieux enregistrés ---
+    private val placesStore = SavedPlacesStore(app)
+    var savedPlaces by mutableStateOf(placesStore.load())
+        private set
+
+    /** Enregistre (ou remplace, si le nom existe déjà) un lieu. */
+    fun savePlace(name: String, place: Place) {
+        val n = name.trim().ifEmpty { return }
+        savedPlaces = savedPlaces.filterNot { it.name.equals(n, ignoreCase = true) } + SavedPlace(n, place)
+        placesStore.save(savedPlaces)
+    }
+
+    fun deletePlace(sp: SavedPlace) {
+        savedPlaces = savedPlaces - sp
+        placesStore.save(savedPlaces)
+    }
 
     /** Trajets favoris. */
     var favorites by mutableStateOf(favStore.load())
