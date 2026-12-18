@@ -52,7 +52,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var levelPct by mutableStateOf(prefs.getFloat("niveau", 50f))
         private set
 
-    fun setFuelEnabled(v: Boolean) { fuelEnabled = v; prefs.edit().putBoolean("actif", v).apply() }
+    fun enableFuel(v: Boolean) { fuelEnabled = v; prefs.edit().putBoolean("actif", v).apply() }
     fun setTank(v: String) { tankText = v; prefs.edit().putString("reservoir", v).apply() }
     fun setConso(v: String) { consoText = v; prefs.edit().putString("conso", v).apply() }
     fun setLevel(v: Float) { levelPct = v; prefs.edit().putFloat("niveau", v).apply() }

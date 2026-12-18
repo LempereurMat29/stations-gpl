@@ -175,7 +175,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = vm.fuelEnabled, onCheckedChange = vm::setFuelEnabled)
+                    Switch(checked = vm.fuelEnabled, onCheckedChange = vm::enableFuel)
                     Spacer(Modifier.width(8.dp))
                     Text("Calculer mon autonomie GPL")
                 }
