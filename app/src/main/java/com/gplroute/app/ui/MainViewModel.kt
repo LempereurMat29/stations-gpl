@@ -45,11 +45,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var route by mutableStateOf<Route?>(null)
+    /** Itinéraires proposés ; [selectedRoute] est l'indice de celui choisi. */
+    var routes by mutableStateOf<List<Route>>(emptyList())
         private set
-    private var found by mutableStateOf<List<StationOnRoute>>(emptyList())
+    var selectedRoute by mutableStateOf(0)
+        private set
+    val route: Route? get() = routes.getOrNull(selectedRoute)
 
-    private var indexedRoute: IndexedRoute? = null
+    /** Stations trouvées pour chaque itinéraire. */
+    var foundPerRoute by mutableStateOf<List<List<StationOnRoute>>>(emptyList())
+        private set
+    private val found: List<StationOnRoute> get() = foundPerRoute.getOrNull(selectedRoute).orEmpty()
+
+    private var indexedRoutes: List<IndexedRoute> = emptyList()
     private var lastStations: List<com.gplroute.app.data.Station> = emptyList()
 
     val results: List<StationOnRoute>
@@ -119,9 +127,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val a = resolve(from, "départ")
                 val b = resolve(to, "arrivée")
                 status = "Calcul de l'itinéraire…"
-                val r = Api.route(a.position, b.position)
-                route = r
-                indexedRoute = withContext(Dispatchers.Default) { IndexedRoute(r.points) }
+                val rs = Api.routes(a.position, b.position)
+                if (rs.isEmpty()) throw IllegalStateException("Aucun itinéraire trouvé.")
+                indexedRoutes = withContext(Dispatchers.Default) { rs.map { IndexedRoute(it.points) } }
+                foundPerRoute = emptyList()
+                selectedRoute = 0
+                routes = rs
                 status = "Chargement des stations GPL…"
                 val res = repo.load()
                 lastStations = res.stations
@@ -138,11 +149,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Relance le filtrage quand on change le rayon, sans tout retélécharger. */
     fun refilter() {
-        val ir = indexedRoute ?: return
+        val irs = indexedRoutes
+        if (irs.isEmpty()) return
         viewModelScope.launch {
             val r = radiusKm * 1000.0
-            found = withContext(Dispatchers.Default) { StationFinder.alongRoute(ir, lastStations, r) }
+            foundPerRoute = withContext(Dispatchers.Default) {
+                irs.map { StationFinder.alongRoute(it, lastStations, r) }
+            }
         }
+    }
+
+    fun selectRoute(i: Int) {
+        if (i in routes.indices) selectedRoute = i
     }
 
     fun clearError() { error = null }

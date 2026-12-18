@@ -56,20 +56,24 @@ object Api {
         }
     }
 
-    suspend fun route(from: LatLon, to: LatLon): Route = withContext(Dispatchers.IO) {
+    /** Itinéraire principal suivi des variantes proposées par OSRM (3 au maximum). */
+    suspend fun routes(from: LatLon, to: LatLon): List<Route> = withContext(Dispatchers.IO) {
         val url = OSRM_URL + "${from.lon},${from.lat};${to.lon},${to.lat}" +
-            "?overview=full&geometries=geojson"
+            "?overview=full&geometries=geojson&alternatives=3"
         val json = JSONObject(get(url))
         if (json.optString("code") != "Ok") {
             throw IOException("Itinéraire introuvable (${json.optString("message", json.optString("code"))})")
         }
-        val r = json.getJSONArray("routes").getJSONObject(0)
-        val coords = r.getJSONObject("geometry").getJSONArray("coordinates")
-        val pts = (0 until coords.length()).map {
-            val c = coords.getJSONArray(it)
-            LatLon(c.getDouble(1), c.getDouble(0))
+        val arr = json.getJSONArray("routes")
+        (0 until arr.length()).map { i ->
+            val r = arr.getJSONObject(i)
+            val coords = r.getJSONObject("geometry").getJSONArray("coordinates")
+            val pts = (0 until coords.length()).map {
+                val c = coords.getJSONArray(it)
+                LatLon(c.getDouble(1), c.getDouble(0))
+            }
+            Route(pts, r.optDouble("distance"), r.optDouble("duration"))
         }
-        Route(pts, r.optDouble("distance"), r.optDouble("duration"))
     }
 
     /** Texte JSON brut de toutes les stations vendant du GPLc (mis en cache par l'appli). */

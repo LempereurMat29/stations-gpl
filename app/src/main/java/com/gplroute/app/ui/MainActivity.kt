@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -100,6 +102,32 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             val route = vm.route
             if (route != null && !vm.loading) {
                 val results = vm.results
+                if (vm.routes.size > 1) {
+                    Text(
+                        "${vm.routes.size} itinéraires possibles :",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp),
+                    )
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        vm.routes.forEachIndexed { i, r ->
+                            val n = vm.foundPerRoute.getOrNull(i)?.size
+                            FilterChip(
+                                selected = i == vm.selectedRoute,
+                                onClick = { vm.selectRoute(i) },
+                                label = {
+                                    Column(Modifier.padding(vertical = 4.dp)) {
+                                        Text("Itinéraire ${i + 1}", fontWeight = FontWeight.Bold)
+                                        Text("${"%.0f".format(r.distanceM / 1000)} km · ${formatDuration(r.durationS)}")
+                                        if (n != null) Text("$n station${if (n > 1) "s" else ""} GPL")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
                 Text(
                     "Trajet ${"%.0f".format(route.distanceM / 1000)} km, ${formatDuration(route.durationS)} : " +
                         "${results.size} station${if (results.size > 1) "s" else ""} GPL",
@@ -124,7 +152,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 } else {
-                    StationMap(route, results, Modifier.fillMaxSize())
+                    StationMap(vm.routes, vm.selectedRoute, results, Modifier.fillMaxSize())
                 }
             }
         }

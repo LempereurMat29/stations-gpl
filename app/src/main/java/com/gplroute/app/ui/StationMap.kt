@@ -15,7 +15,7 @@ import org.osmdroid.views.overlay.Polyline
 
 /** Carte OpenStreetMap avec le trajet et les stations trouvées. */
 @Composable
-fun StationMap(route: Route, stations: List<StationOnRoute>, modifier: Modifier = Modifier) {
+fun StationMap(routes: List<Route>, selected: Int, stations: List<StationOnRoute>, modifier: Modifier = Modifier) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -26,7 +26,16 @@ fun StationMap(route: Route, stations: List<StationOnRoute>, modifier: Modifier 
         },
         update = { map ->
             map.overlays.clear()
-            val pts = route.points.map { GeoPoint(it.lat, it.lon) }
+            // Variantes en gris d'abord, puis l'itinéraire choisi en bleu par-dessus.
+            routes.forEachIndexed { i, r ->
+                if (i == selected) return@forEachIndexed
+                map.overlays.add(Polyline(map).apply {
+                    setPoints(r.points.map { GeoPoint(it.lat, it.lon) })
+                    outlinePaint.color = Color.argb(160, 130, 130, 130)
+                    outlinePaint.strokeWidth = 8f
+                })
+            }
+            val pts = routes.getOrNull(selected)?.points.orEmpty().map { GeoPoint(it.lat, it.lon) }
             map.overlays.add(Polyline(map).apply {
                 setPoints(pts)
                 outlinePaint.color = Color.rgb(25, 118, 210)
@@ -41,8 +50,9 @@ fun StationMap(route: Route, stations: List<StationOnRoute>, modifier: Modifier 
                 })
             }
             map.invalidate()
-            if (pts.size >= 2) {
-                val box = BoundingBox.fromGeoPoints(pts)
+            val all = routes.flatMap { r -> r.points.map { GeoPoint(it.lat, it.lon) } }
+            if (all.size >= 2) {
+                val box = BoundingBox.fromGeoPoints(all)
                 map.post { map.zoomToBoundingBox(box.increaseByScale(1.15f), false) }
             }
         },
