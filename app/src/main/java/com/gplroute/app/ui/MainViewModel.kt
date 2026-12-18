@@ -53,6 +53,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selectedRoute by mutableStateOf(0)
         private set
+    /** Calculateur utilisé, affiché pour faciliter le diagnostic. */
+    var routingSource by mutableStateOf("")
+        private set
     val route: Route? get() = routes.getOrNull(selectedRoute)
 
     /** Stations trouvées pour chaque itinéraire. */
@@ -132,14 +135,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val v = if (via.text.isBlank()) null else resolve(via, "l'étape")
                 val wps = listOfNotNull(a.position, v?.position, b.position)
                 status = "Calcul des itinéraires…"
-                // Itinéraire normal (obligatoire), puis variantes sans péage / sans autoroute (si dispo).
-                val main = Api.routes(wps).mapIndexed { i, r ->
-                    r.copy(label = if (i == 0) (if (v != null) "Par ${v.label.substringBefore(',')}" else "Le plus rapide") else "Variante $i")
+                val mainLabel = if (v != null) "Par ${v.label.substringBefore(',')}" else "Le plus rapide"
+                fun name(list: List<Route>, first: String) =
+                    list.mapIndexed { i, r -> r.copy(label = if (i == 0) first else "Variante $i") }
+
+                // 1) Valhalla : itinéraire + variantes, puis versions évitant péages / autoroutes.
+                // 2) Si Valhalla ne répond pas : OSRM en secours.
+                val main = runCatching { name(Api.valhallaRoutes(wps), mainLabel) }.getOrNull()
+                val all = if (main != null && main.isNotEmpty()) {
+                    val noToll = runCatching { Api.valhallaRoutes(wps, avoidTolls = true).take(1) }
+                        .getOrDefault(emptyList()).map { it.copy(label = "Évite les péages") }
+                    val noHighway = runCatching { Api.valhallaRoutes(wps, avoidHighways = true).take(1) }
+                        .getOrDefault(emptyList()).map { it.copy(label = "Évite les autoroutes") }
+                    routingSource = "Valhalla"
+                    main + noToll + noHighway
+                } else {
+                    routingSource = "OSRM (Valhalla indisponible)"
+                    val osrm = name(Api.routes(wps), mainLabel)
+                    val extra = listOf("toll" to "Évite les péages", "motorway" to "Évite les autoroutes").flatMap { (ex, label) ->
+                        runCatching { Api.routes(wps, ex).take(1).map { it.copy(label = label) } }.getOrDefault(emptyList())
+                    }
+                    osrm + extra
                 }
-                val extra = listOf("toll" to "Sans péage", "motorway" to "Sans autoroute").flatMap { (ex, label) ->
-                    runCatching { Api.routes(wps, ex).take(1).map { it.copy(label = label) } }.getOrDefault(emptyList())
-                }
-                val rs = withContext(Dispatchers.Default) { RouteDedup.distinct(main + extra) }
+                val rs = withContext(Dispatchers.Default) { RouteDedup.distinct(all) }
                 if (rs.isEmpty()) throw IllegalStateException("Aucun itinéraire trouvé.")
                 indexedRoutes = withContext(Dispatchers.Default) { rs.map { IndexedRoute(it.points) } }
                 foundPerRoute = emptyList()

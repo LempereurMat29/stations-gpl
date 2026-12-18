@@ -110,6 +110,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             val route = vm.route
             if (route != null && !vm.loading) {
                 val results = vm.results
+                Text(
+                    "Calculateur : ${vm.routingSource} · ${vm.routes.size} itinéraire${if (vm.routes.size > 1) "s" else ""} distinct${if (vm.routes.size > 1) "s" else ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                )
                 if (vm.routes.size > 1) {
                     Text(
                         "${vm.routes.size} itinéraires possibles :",

@@ -64,3 +64,13 @@ class RouteDedupTest {
         assertEquals(listOf(direct, viaNantes), res)
     }
 }
+
+class PolylineTest {
+    @Test fun decodesGooglePrecision5Example() {
+        // Exemple de la doc Google : (38.5,-120.2), (40.7,-120.95), (43.252,-126.453)
+        val pts = Polyline.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5)
+        assertEquals(3, pts.size)
+        assertEquals(38.5, pts[0].lat, 1e-6); assertEquals(-120.2, pts[0].lon, 1e-6)
+        assertEquals(43.252, pts[2].lat, 1e-6); assertEquals(-126.453, pts[2].lon, 1e-6)
+    }
+}

@@ -1,6 +1,7 @@
 package com.gplroute.app.data
 
 import com.gplroute.app.geo.LatLon
+import com.gplroute.app.geo.Polyline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -20,12 +21,73 @@ object Api {
     /** Serveur public OSRM (sans clé, usage modéré). */
     private const val OSRM_URL = "https://router.project-osrm.org/route/v1/driving/"
 
+    /** Serveur public Valhalla de FOSSGIS (sans clé, usage raisonnable). */
+    private const val VALHALLA_URL = "https://valhalla1.openstreetmap.de/route"
+
     /** Flux officiel des prix des carburants (data.economie.gouv.fr). */
     private const val FUEL_URL =
         "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/" +
             "prix-des-carburants-en-france-flux-instantane-v2/exports/json"
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun post(url: String, body: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 60_000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200)
+                throw IOException("HTTP $code sur ${URL(url).host}${if (err != null) " : $err" else ""}")
+            }
+            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Itinéraires Valhalla. Sans étape, demande aussi 2 variantes.
+     * [avoidTolls] / [avoidHighways] : évite au maximum péages / autoroutes.
+     */
+    suspend fun valhallaRoutes(
+        waypoints: List<LatLon>,
+        avoidTolls: Boolean = false,
+        avoidHighways: Boolean = false,
+    ): List<Route> = withContext(Dispatchers.IO) {
+        val req = JSONObject().apply {
+            put("locations", JSONArray().apply {
+                waypoints.forEach { put(JSONObject().put("lat", it.lat).put("lon", it.lon)) }
+            })
+            put("costing", "auto")
+            put("costing_options", JSONObject().put("auto", JSONObject().apply {
+                if (avoidTolls) put("use_tolls", 0.0)
+                if (avoidHighways) put("use_highways", 0.0)
+            }))
+            if (waypoints.size == 2) put("alternates", 2)
+            put("directions_type", "none")
+            put("units", "kilometers")
+        }
+        val json = JSONObject(post(VALHALLA_URL, req.toString()))
+        val trips = buildList {
+            json.optJSONObject("trip")?.let { add(it) }
+            json.optJSONArray("alternates")?.let { a ->
+                for (i in 0 until a.length()) a.getJSONObject(i).optJSONObject("trip")?.let { add(it) }
+            }
+        }
+        trips.map { trip ->
+            val legs = trip.getJSONArray("legs")
+            val pts = (0 until legs.length()).flatMap { Polyline.decode(legs.getJSONObject(it).getString("shape")) }
+            val sum = trip.getJSONObject("summary")
+            Route(pts, sum.optDouble("length") * 1000.0, sum.optDouble("time"))
+        }
+    }
 
     private fun get(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
