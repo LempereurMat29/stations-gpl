@@ -74,3 +74,35 @@ class PolylineTest {
         assertEquals(43.252, pts[2].lat, 1e-6); assertEquals(-126.453, pts[2].lon, 1e-6)
     }
 }
+
+class StationInfoTest {
+    private val hours = com.gplroute.app.data.WeekHours(mapOf(
+        1 to com.gplroute.app.data.DayHours(false, listOf(7 * 60 to 12 * 60, 14 * 60 to 19 * 60)), // lundi
+        6 to com.gplroute.app.data.DayHours(false, listOf(22 * 60 to 2 * 60)),                   // samedi, après minuit
+        7 to com.gplroute.app.data.DayHours(true, emptyList()),                                  // dimanche fermé
+    ))
+    private fun t(day: Int, h: Int, m: Int = 0) =
+        java.time.LocalDateTime.of(2026, 12, 14 + day - 1, h, m) // 14/12/2026 = lundi
+
+    @Test fun openingHours() {
+        assertEquals(true, hours.isOpenAt(t(1, 8)))
+        assertEquals(false, hours.isOpenAt(t(1, 13)))
+        assertEquals(false, hours.isOpenAt(t(1, 19, 30)))
+        assertEquals(true, hours.isOpenAt(t(6, 23)))
+        assertEquals(true, hours.isOpenAt(t(7, 1)))   // plage du samedi qui déborde
+        assertEquals(false, hours.isOpenAt(t(7, 10)))
+        assertNull(hours.isOpenAt(t(3, 10)))          // mercredi inconnu
+    }
+
+    @Test fun parseTime() {
+        assertEquals(7 * 60 + 30, com.gplroute.app.data.WeekHours.parseTime("07.30"))
+        assertEquals(19 * 60, com.gplroute.app.data.WeekHours.parseTime("19:00"))
+    }
+
+    @Test fun staleness() {
+        val now = java.time.LocalDateTime.of(2026, 12, 18, 10, 0)
+        assertTrue(com.gplroute.app.data.PriceAge.isStale("2026-12-01T08:00:00", now))
+        assertEquals(false, com.gplroute.app.data.PriceAge.isStale("2026-12-17T08:00:00", now))
+        assertEquals(false, com.gplroute.app.data.PriceAge.isStale(null, now))
+    }
+}

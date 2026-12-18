@@ -22,6 +22,14 @@ data class Station(
     val gplPrice: Double?,
     /** Date de dernière mise à jour du prix (ISO 8601). */
     val gplUpdated: String?,
+    /** Type de rupture de GPL (« temporaire », « definitive »), null si disponible. */
+    val gplRupture: String? = null,
+    /** Automate 24h/24 (paiement par carte). */
+    val automate24: Boolean = false,
+    /** Horaires d'ouverture, null si inconnus. */
+    val hours: WeekHours? = null,
+    /** Station d'autoroute. */
+    val onHighway: Boolean = false,
 )
 
 data class StationOnRoute(

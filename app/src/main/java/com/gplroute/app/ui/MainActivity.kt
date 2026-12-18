@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gplroute.app.data.Place
+import com.gplroute.app.data.PriceAge
+import androidx.compose.ui.graphics.Color
 import com.gplroute.app.data.StationOnRoute
 import org.osmdroid.config.Configuration
 import java.time.OffsetDateTime
@@ -68,6 +70,9 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.useMyPosition() }
+    val tripPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted -> if (granted.values.any { it }) vm.startTrip() }
     // Permission pour la position en direct sur la carte (la carte se redessine ensuite).
     var mapPermTick by remember { mutableIntStateOf(0) }
     val mapPermLauncher = rememberLauncherForActivityResult(
@@ -94,11 +99,33 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(onClick = vm::toggleFavorite) {
+                            Text(if (vm.isFavorite()) "★" else "☆", style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
                         TextButton(onClick = { formExpanded = true }) { Text("Modifier") }
                     }
                 }
             } else
             Column(Modifier.padding(horizontal = 16.dp)) {
+                if (vm.favorites.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        vm.favorites.forEach { f ->
+                            InputChip(
+                                selected = false,
+                                onClick = { hideKeyboard(); vm.applyFavorite(f) },
+                                label = { Text("★ " + f.label) },
+                                trailingIcon = {
+                                    Icon(Icons.Filled.Clear, contentDescription = "Supprimer ce favori",
+                                        modifier = Modifier.size(18.dp).clickable { vm.removeFavorite(f) })
+                                },
+                            )
+                        }
+                    }
+                }
                 PlaceInput("Départ", vm.from, vm::onTextChanged, vm::select) {
                     IconButton(onClick = {
                         permLauncher.launch(arrayOf(
@@ -187,6 +214,35 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
+                Row(
+                    Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = vm.tripActive,
+                        onClick = {
+                            if (vm.tripActive) vm.stopTrip() else {
+                                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.ACCESS_FINE_LOCATION,
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                if (granted) vm.startTrip() else tripPermLauncher.launch(arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ))
+                            }
+                        },
+                        label = { Text(if (vm.tripActive) "En route ✓" else "Je suis en route") },
+                    )
+                    val info = when {
+                        vm.tripActive && vm.offRoute -> "Hors de l'itinéraire choisi"
+                        vm.tripActive && vm.currentAlongM == null -> "Recherche GPS…"
+                        vm.tripActive -> "Stations déjà passées masquées"
+                        vm.hiddenRuptures > 0 -> "${vm.hiddenRuptures} en rupture de GPL masquée${if (vm.hiddenRuptures > 1) "s" else ""}"
+                        else -> null
+                    }
+                    info?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
                 TabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Liste") })
                     Tab(selected = tab == 1, onClick = {
@@ -209,7 +265,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     }
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
-                            StationRow(s, vm.stationNames[s.station.id]) { openNavigation(context, s, vm.stationNames[s.station.id]) }
+                            StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s)) { openNavigation(context, s, vm.stationNames[s.station.id]) }
                             HorizontalDivider()
                         }
                     }
@@ -256,28 +312,57 @@ private fun PlaceInput(
 }
 
 @Composable
-private fun StationRow(s: StationOnRoute, name: String?, onNavigate: () -> Unit) {
+private fun StationRow(
+    s: StationOnRoute,
+    name: String?,
+    remainingM: Double?,
+    passage: java.time.LocalDateTime,
+    onNavigate: () -> Unit,
+) {
+    val st = s.station
+    val stale = PriceAge.isStale(st.gplUpdated)
+    val hhmm = passage.format(DateTimeFormatter.ofPattern("HH'h'mm"))
+    val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onNavigate).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("km ${"%.0f".format(s.distanceFromStartM / 1000)} · à ${formatKm(s.distanceToRouteM)} du trajet",
+            val where = if (remainingM != null) "dans ${formatKm(remainingM.coerceAtLeast(0.0))}"
+                else "km ${"%.0f".format(s.distanceFromStartM / 1000)}"
+            Text("$where · à ${formatKm(s.distanceToRouteM)} du trajet" + if (st.onHighway) " · autoroute" else "",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             name?.let { Text(it, fontWeight = FontWeight.Bold) }
-            Text(s.station.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
-            Text("${s.station.postalCode} ${s.station.city}", style = MaterialTheme.typography.bodySmall)
-            s.station.gplUpdated?.let {
-                Text("Prix mis à jour le ${formatDate(it)}", style = MaterialTheme.typography.bodySmall)
+            Text(st.address, fontWeight = if (name == null) FontWeight.SemiBold else FontWeight.Normal)
+            Text("${st.postalCode} ${st.city}", style = MaterialTheme.typography.bodySmall)
+            when {
+                st.automate24 -> Text("Automate 24h/24 · passage vers $hhmm",
+                    style = MaterialTheme.typography.bodySmall, color = OpenGreen)
+                open == true -> Text("Ouvert à ton passage vers $hhmm",
+                    style = MaterialTheme.typography.bodySmall, color = OpenGreen)
+                open == false -> Text("Fermé à ton passage vers $hhmm",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold)
+                else -> Text("Horaires inconnus · passage vers $hhmm", style = MaterialTheme.typography.bodySmall)
+            }
+            st.gplUpdated?.let {
+                Text(
+                    (if (stale) "Prix ancien, du " else "Prix mis à jour le ") + formatDate(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (stale) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
             }
         }
         Text(
-            s.station.gplPrice?.let { "%.3f €".format(Locale.FRANCE, it) } ?: "prix ?",
+            st.gplPrice?.let { "%.3f €".format(Locale.FRANCE, it) } ?: "prix ?",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
+            color = if (stale) Color.Gray else Color.Unspecified,
         )
     }
 }
+
+private val OpenGreen = Color(0xFF2E7D32)
 
 private fun openNavigation(context: android.content.Context, s: StationOnRoute, name: String?) {
     val p = s.station.position

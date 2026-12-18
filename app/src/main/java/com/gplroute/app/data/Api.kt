@@ -164,22 +164,25 @@ object Api {
             val e = els.getJSONObject(i)
             val tags = e.optJSONObject("tags") ?: return@mapNotNull null
             val name = tags.optString("brand").ifBlank { tags.optString("name") }.ifBlank { return@mapNotNull null }
+            val ref = tags.optString("ref:FR:prix-carburants")
             val lat = if (e.has("lat")) e.getDouble("lat") else e.optJSONObject("center")?.optDouble("lat") ?: return@mapNotNull null
             val lon = if (e.has("lon")) e.getDouble("lon") else e.optJSONObject("center")?.optDouble("lon") ?: return@mapNotNull null
-            LatLon(lat, lon) to name
+            Triple(LatLon(lat, lon), name, ref)
         }
         stations.mapNotNull { s ->
-            osm.map { (p, n) -> IndexedRoute.haversine(p, s.position) to n }
+            // Lien officiel OSM <-> flux carburants s'il existe, sinon la station OSM la plus proche.
+            osm.firstOrNull { it.third.isNotBlank() && it.third == s.id }?.let { return@mapNotNull s.id to it.second }
+            osm.map { (p, n, _) -> IndexedRoute.haversine(p, s.position) to n }
                 .filter { it.first <= 250 }
                 .minByOrNull { it.first }
                 ?.let { s.id to it.second }
         }.toMap()
     }
-
     /** Texte JSON brut de toutes les stations vendant du GPLc (mis en cache par l'appli). */
     suspend fun gplStationsRaw(): String = withContext(Dispatchers.IO) {
         val where = enc("gplc_prix is not null")
-        val select = enc("id,adresse,ville,cp,geom,latitude,longitude,gplc_prix,gplc_maj")
+        val select = enc("id,adresse,ville,cp,pop,geom,latitude,longitude,gplc_prix,gplc_maj," +
+            "gplc_rupture_type,horaires_automate_24_24,horaires")
         get("$FUEL_URL?where=$where&select=$select")
     }
 
@@ -214,6 +217,44 @@ object Api {
             position = pos,
             gplPrice = price,
             gplUpdated = o.optString("gplc_maj").takeIf { it.isNotBlank() && it != "null" },
+            gplRupture = o.optString("gplc_rupture_type").takeIf { it.isNotBlank() && it != "null" },
+            automate24 = o.optString("horaires_automate_24_24").equals("Oui", ignoreCase = true),
+            hours = runCatching { parseHours(o.opt("horaires")) }.getOrNull(),
+            onHighway = o.optString("pop") == "A",
         )
+    }
+
+    /**
+     * Horaires du flux officiel : texte JSON du type
+     * {"@automate-24-24":"1","jour":[{"@id":"1","@nom":"Lundi","@ferme":"","horaire":{"@ouverture":"07.00","@fermeture":"19.00"}}]}
+     * (« horaire » peut être un objet ou une liste).
+     */
+    private fun parseHours(raw: Any?): WeekHours? {
+        val obj = when (raw) {
+            is JSONObject -> raw
+            is String -> if (raw.isBlank() || raw == "null") return null else JSONObject(raw)
+            else -> return null
+        }
+        val jours = when (val j = obj.opt("jour")) {
+            is JSONArray -> (0 until j.length()).mapNotNull { j.optJSONObject(it) }
+            is JSONObject -> listOf(j)
+            else -> return null
+        }
+        val days = jours.mapNotNull { d ->
+            val id = d.optString("@id").toIntOrNull() ?: return@mapNotNull null
+            val closed = d.optString("@ferme") == "1"
+            val plages = when (val h = d.opt("horaire")) {
+                is JSONArray -> (0 until h.length()).mapNotNull { h.optJSONObject(it) }
+                is JSONObject -> listOf(h)
+                else -> emptyList()
+            }
+            val ranges = plages.mapNotNull { h ->
+                val o = WeekHours.parseTime(h.optString("@ouverture")) ?: return@mapNotNull null
+                val f = WeekHours.parseTime(h.optString("@fermeture")) ?: return@mapNotNull null
+                o to f
+            }
+            id to DayHours(closed, ranges)
+        }.toMap()
+        return if (days.isEmpty()) null else WeekHours(days)
     }
 }

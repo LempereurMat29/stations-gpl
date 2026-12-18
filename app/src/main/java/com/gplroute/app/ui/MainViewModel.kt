@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gplroute.app.data.Api
+import com.gplroute.app.data.Favorite
+import com.gplroute.app.data.FavoritesStore
+import java.time.LocalDateTime
 import com.gplroute.app.data.LocationHelper
 import com.gplroute.app.data.Place
 import com.gplroute.app.data.Route
@@ -33,6 +36,26 @@ enum class SortMode { ROUTE_ORDER, PRICE }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = StationRepository(app)
+    private val favStore = FavoritesStore(app)
+
+    /** Trajets favoris. */
+    var favorites by mutableStateOf(favStore.load())
+        private set
+
+    /** Mode « en route » : suit la position GPS et masque les stations déjà passées. */
+    var tripActive by mutableStateOf(false)
+        private set
+    /** Distance parcourue sur l'itinéraire choisi (null : position inconnue ou hors trajet). */
+    var currentAlongM by mutableStateOf<Double?>(null)
+        private set
+    var offRoute by mutableStateOf(false)
+        private set
+    private var tripJob: Job? = null
+    private var searchTime: LocalDateTime = LocalDateTime.now()
+
+    /** Stations en rupture de GPL masquées sur l'itinéraire choisi. */
+    var hiddenRuptures by mutableStateOf(0)
+        private set
 
     val from = PlaceField()
     val to = PlaceField()
@@ -74,10 +97,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var lastStations: List<com.gplroute.app.data.Station> = emptyList()
 
     val results: List<StationOnRoute>
-        get() = when (sortMode) {
-            SortMode.ROUTE_ORDER -> found
-            SortMode.PRICE -> found.sortedBy { it.station.gplPrice ?: Double.MAX_VALUE }
+        get() {
+            val cur = currentAlongM
+            val ahead = if (tripActive && cur != null) found.filter { it.distanceFromStartM >= cur - 300 } else found
+            return when (sortMode) {
+                SortMode.ROUTE_ORDER -> ahead
+                SortMode.PRICE -> ahead.sortedBy { it.station.gplPrice ?: Double.MAX_VALUE }
+            }
         }
+
+    /** Heure estimée de passage à la station (selon la durée de l'itinéraire). */
+    fun passageTime(s: StationOnRoute): LocalDateTime {
+        val r = route ?: return LocalDateTime.now()
+        val len = r.points.let { indexedRoutes.getOrNull(selectedRoute)?.lengthM } ?: r.distanceM
+        if (len <= 0) return LocalDateTime.now()
+        val cur = currentAlongM
+        return if (tripActive && cur != null) {
+            LocalDateTime.now().plusSeconds(((s.distanceFromStartM - cur).coerceAtLeast(0.0) / len * r.durationS).toLong())
+        } else {
+            searchTime.plusSeconds((s.distanceFromStartM / len * r.durationS).toLong())
+        }
+    }
+
+    /** Distance restante jusqu'à la station en mode « en route », sinon null. */
+    fun remainingM(s: StationOnRoute): Double? =
+        currentAlongM?.takeIf { tripActive }?.let { s.distanceFromStartM - it }
+
+    fun startTrip() {
+        if (tripActive) return
+        tripActive = true
+        tripJob = viewModelScope.launch {
+            LocationHelper.updates(getApplication()).collect { pos ->
+                val ir = indexedRoutes.getOrNull(selectedRoute) ?: return@collect
+                val m = withContext(Dispatchers.Default) { ir.match(pos, 3_000.0) }
+                offRoute = m == null
+                if (m != null) currentAlongM = m.distanceAlongRouteM
+            }
+        }
+    }
+
+    fun stopTrip() {
+        tripJob?.cancel()
+        tripActive = false
+        currentAlongM = null
+        offRoute = false
+    }
+
+    // --- Favoris ---
+    fun currentFavorite(): Favorite? {
+        val a = from.selected ?: return null
+        val b = to.selected ?: return null
+        return Favorite(a, via.selected?.takeIf { via.text.isNotBlank() }, b)
+    }
+
+    fun isFavorite(): Boolean = currentFavorite()?.let { f -> favorites.any { it.label == f.label } } ?: false
+
+    fun toggleFavorite() {
+        val f = currentFavorite() ?: return
+        favorites = if (favorites.any { it.label == f.label }) favorites.filterNot { it.label == f.label } else favorites + f
+        favStore.save(favorites)
+    }
+
+    fun removeFavorite(f: Favorite) {
+        favorites = favorites - f
+        favStore.save(favorites)
+    }
+
+    fun applyFavorite(f: Favorite) {
+        select(from, f.from)
+        if (f.via != null) select(via, f.via) else clearVia()
+        select(to, f.to)
+        search()
+    }
 
     fun onTextChanged(field: PlaceField, text: String) {
         field.text = text
@@ -168,6 +259,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (rs.isEmpty()) throw IllegalStateException("Aucun itinéraire trouvé.")
                 indexedRoutes = withContext(Dispatchers.Default) { rs.map { IndexedRoute(it.points) } }
                 foundPerRoute = emptyList()
+                stopTrip()
+                searchTime = LocalDateTime.now()
                 selectedRoute = 0
                 routes = rs
                 status = "Chargement des stations GPL…"
@@ -190,8 +283,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (irs.isEmpty()) return
         viewModelScope.launch {
             val r = radiusKm * 1000.0
+            val (ok, ruptures) = lastStations.partition { it.gplRupture == null }
             foundPerRoute = withContext(Dispatchers.Default) {
-                irs.map { StationFinder.alongRoute(it, lastStations, r) }
+                irs.map { StationFinder.alongRoute(it, ok, r) }
+            }
+            hiddenRuptures = withContext(Dispatchers.Default) {
+                irs.getOrNull(selectedRoute)?.let { StationFinder.alongRoute(it, ruptures, r).size } ?: 0
             }
             loadNames()
         }
@@ -213,7 +310,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectRoute(i: Int) {
-        if (i in routes.indices) selectedRoute = i
+        if (i in routes.indices && i != selectedRoute) {
+            selectedRoute = i
+            currentAlongM = null
+            refilter()
+        }
     }
 
     fun clearError() { error = null }

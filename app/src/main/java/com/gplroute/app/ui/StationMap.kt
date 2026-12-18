@@ -180,7 +180,8 @@ private class MapHolder(ctx: Context) {
             map.overlays.add(Marker(map).apply {
                 position = GeoPoint(st.position.lat, st.position.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                icon = labelIcon(name ?: st.city, price, st.gplPrice != null && st.gplPrice == cheapest)
+                val stale = com.gplroute.app.data.PriceAge.isStale(st.gplUpdated)
+                icon = labelIcon(name ?: st.city, price, st.gplPrice != null && st.gplPrice == cheapest && !stale, stale)
                 title = "${name ?: "Station"} : GPL $price"
                 snippet = "${st.address}, ${st.postalCode} ${st.city}<br>km %.0f du trajet".format(s.distanceFromStartM / 1000)
             })
@@ -204,7 +205,7 @@ private class MapHolder(ctx: Context) {
     }
 
     /** Étiquette verte (orange pour la moins chère) avec le nom et le prix. */
-    private fun labelIcon(name: String, price: String, cheapest: Boolean): BitmapDrawable {
+    private fun labelIcon(name: String, price: String, cheapest: Boolean, stale: Boolean): BitmapDrawable {
         val d = density
         val title = if (name.length > 18) name.take(17) + "…" else name
         val pName = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11 * d }
@@ -218,7 +219,11 @@ private class MapHolder(ctx: Context) {
         val bmp = Bitmap.createBitmap(w.toInt() + 1, (h + arrow).toInt() + 1, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (cheapest) Color.rgb(230, 120, 0) else Color.rgb(46, 125, 50)
+            color = when {
+                stale -> Color.rgb(140, 140, 140)       // prix de plus de 7 jours
+                cheapest -> Color.rgb(230, 120, 0)
+                else -> Color.rgb(46, 125, 50)
+            }
         }
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.5f * d

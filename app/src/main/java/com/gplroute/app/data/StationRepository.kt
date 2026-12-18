@@ -8,7 +8,7 @@ import java.io.File
  * pour fonctionner quand le flux officiel ne répond pas.
  */
 class StationRepository(context: Context) {
-    private val cacheFile = File(context.filesDir, "stations_gpl.json")
+    private val cacheFile = File(context.filesDir, "stations_gpl_v2.json")
     private val maxAgeMs = 60 * 60 * 1000L // 1 h : les prix bougent peu dans la journée
 
     data class Result(val stations: List<Station>, val fromCache: Boolean, val cacheTime: Long)
