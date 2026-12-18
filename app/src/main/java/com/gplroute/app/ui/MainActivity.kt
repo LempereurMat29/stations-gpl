@@ -25,6 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gplroute.app.data.Place
@@ -52,6 +58,13 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    fun hideKeyboard() { keyboard?.hide(); focus.clearFocus() }
+    fun launchSearch() { hideKeyboard(); vm.search() }
+    // Formulaire replié après une recherche réussie, pour laisser la place à la liste / carte.
+    var formExpanded by remember { mutableStateOf(true) }
+    LaunchedEffect(vm.routes) { if (vm.routes.isNotEmpty()) formExpanded = false }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.useMyPosition() }
@@ -61,8 +74,30 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { mapPermTick++ }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Stations GPL sur mon trajet") }) }) { pad ->
+    Scaffold(topBar = {
+        if (formExpanded || vm.routes.isEmpty()) TopAppBar(title = { Text("Stations GPL sur mon trajet") })
+    }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            if (!formExpanded && vm.routes.isNotEmpty() && !vm.loading) {
+                // Résumé compact de la recherche.
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            listOfNotNull(
+                                vm.from.text.substringBefore(','),
+                                vm.via.text.takeIf { it.isNotBlank() }?.substringBefore(','),
+                                vm.to.text.substringBefore(','),
+                            ).joinToString(" → ") + " · ${vm.radiusKm.toInt()} km",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { formExpanded = true }) { Text("Modifier") }
+                    }
+                }
+            } else
             Column(Modifier.padding(horizontal = 16.dp)) {
                 PlaceInput("Départ", vm.from, vm::onTextChanged, vm::select) {
                     IconButton(onClick = {
@@ -79,7 +114,12 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 }
-                PlaceInput("Arrivée", vm.to, vm::onTextChanged, vm::select) {
+                PlaceInput(
+                    "Arrivée", vm.to, vm::onTextChanged,
+                    onSelect = { f, p -> vm.select(f, p); hideKeyboard() },
+                    imeAction = ImeAction.Search,
+                    onImeDone = ::launchSearch,
+                ) {
                     IconButton(onClick = vm::swap) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Inverser départ et arrivée")
                     }
@@ -95,7 +135,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     )
                 }
                 Button(
-                    onClick = vm::search,
+                    onClick = ::launchSearch,
                     enabled = !vm.loading,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations GPL") }
@@ -115,20 +155,10 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             val route = vm.route
             if (route != null && !vm.loading) {
                 val results = vm.results
-                Text(
-                    "Calculateur : ${vm.routingSource} · ${vm.routes.size} itinéraire${if (vm.routes.size > 1) "s" else ""} distinct${if (vm.routes.size > 1) "s" else ""}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                )
                 if (vm.routes.size > 1) {
-                    Text(
-                        "${vm.routes.size} itinéraires possibles :",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(start = 16.dp, top = 12.dp),
-                    )
                     Row(
-                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         vm.routes.forEachIndexed { i, r ->
                             val n = vm.foundPerRoute.getOrNull(i)?.size
@@ -136,23 +166,28 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                 selected = i == vm.selectedRoute,
                                 onClick = { vm.selectRoute(i) },
                                 label = {
-                                    Column(Modifier.padding(vertical = 4.dp)) {
-                                        Text(r.label.ifEmpty { "Itinéraire ${i + 1}" }, fontWeight = FontWeight.Bold)
-                                        Text("${"%.0f".format(r.distanceM / 1000)} km · ${formatDuration(r.durationS)}")
-                                        if (n != null) Text("$n station${if (n > 1) "s" else ""} GPL")
+                                    Column(Modifier.padding(vertical = 2.dp)) {
+                                        Text(r.label.ifEmpty { "Itinéraire ${i + 1}" }, fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            "${"%.0f".format(r.distanceM / 1000)} km · ${formatDuration(r.durationS)}" +
+                                                (if (n != null) " · $n GPL" else ""),
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
                                     }
                                 },
                             )
                         }
                     }
+                } else {
+                    Text(
+                        "Trajet ${"%.0f".format(route.distanceM / 1000)} km, ${formatDuration(route.durationS)} : " +
+                            "${results.size} station${if (results.size > 1) "s" else ""} GPL",
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                 }
-                Text(
-                    "Trajet ${"%.0f".format(route.distanceM / 1000)} km, ${formatDuration(route.durationS)} : " +
-                        "${results.size} station${if (results.size > 1) "s" else ""} GPL",
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                )
-                TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 4.dp)) {
+                TabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Liste") })
                     Tab(selected = tab == 1, onClick = {
                         tab = 1
@@ -195,6 +230,8 @@ private fun PlaceInput(
     field: PlaceField,
     onText: (PlaceField, String) -> Unit,
     onSelect: (PlaceField, Place) -> Unit,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeDone: () -> Unit = {},
     trailing: @Composable () -> Unit,
 ) {
     Column {
@@ -204,6 +241,8 @@ private fun PlaceInput(
             label = { Text(label) },
             singleLine = true,
             trailingIcon = trailing,
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardActions = KeyboardActions(onSearch = { onImeDone() }, onDone = { onImeDone() }),
             modifier = Modifier.fillMaxWidth(),
         )
         if (field.suggestions.isNotEmpty()) {
