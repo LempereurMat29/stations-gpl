@@ -50,3 +50,17 @@ class RouteGeometryTest {
         assertTrue(res.zipWithNext().all { (a, b) -> a.distanceFromStartM <= b.distanceFromStartM })
     }
 }
+
+class RouteDedupTest {
+    private val direct = com.gplroute.app.data.Route(
+        listOf(LatLon(48.39, -4.49), LatLon(48.11, -1.68), LatLon(48.0, 0.2)), 0.0, 0.0)
+    private val sameWithMorePoints = com.gplroute.app.data.Route(
+        listOf(LatLon(48.39, -4.49), LatLon(48.1101, -1.6801), LatLon(48.11, -1.68), LatLon(48.0, 0.2)), 0.0, 0.0)
+    private val viaNantes = com.gplroute.app.data.Route(
+        listOf(LatLon(48.39, -4.49), LatLon(47.22, -1.55), LatLon(48.0, 0.2)), 0.0, 0.0)
+
+    @Test fun duplicatesAreRemovedAndDifferentRoutesKept() {
+        val res = com.gplroute.app.data.RouteDedup.distinct(listOf(direct, sameWithMorePoints, viaNantes))
+        assertEquals(listOf(direct, viaNantes), res)
+    }
+}

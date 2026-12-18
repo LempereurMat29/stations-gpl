@@ -10,6 +10,7 @@ import com.gplroute.app.data.Api
 import com.gplroute.app.data.LocationHelper
 import com.gplroute.app.data.Place
 import com.gplroute.app.data.Route
+import com.gplroute.app.data.RouteDedup
 import com.gplroute.app.data.StationFinder
 import com.gplroute.app.data.StationOnRoute
 import com.gplroute.app.data.StationRepository
@@ -35,6 +36,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val from = PlaceField()
     val to = PlaceField()
+    /** Étape facultative pour imposer un passage. */
+    val via = PlaceField()
 
     var radiusKm by mutableStateOf(5f)
     var sortMode by mutableStateOf(SortMode.ROUTE_ORDER)
@@ -126,8 +129,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Recherche des adresses…"
                 val a = resolve(from, "départ")
                 val b = resolve(to, "arrivée")
-                status = "Calcul de l'itinéraire…"
-                val rs = Api.routes(a.position, b.position)
+                val v = if (via.text.isBlank()) null else resolve(via, "l'étape")
+                val wps = listOfNotNull(a.position, v?.position, b.position)
+                status = "Calcul des itinéraires…"
+                // Itinéraire normal (obligatoire), puis variantes sans péage / sans autoroute (si dispo).
+                val main = Api.routes(wps).mapIndexed { i, r ->
+                    r.copy(label = if (i == 0) (if (v != null) "Par ${v.label.substringBefore(',')}" else "Le plus rapide") else "Variante $i")
+                }
+                val extra = listOf("toll" to "Sans péage", "motorway" to "Sans autoroute").flatMap { (ex, label) ->
+                    runCatching { Api.routes(wps, ex).take(1).map { it.copy(label = label) } }.getOrDefault(emptyList())
+                }
+                val rs = withContext(Dispatchers.Default) { RouteDedup.distinct(main + extra) }
                 if (rs.isEmpty()) throw IllegalStateException("Aucun itinéraire trouvé.")
                 indexedRoutes = withContext(Dispatchers.Default) { rs.map { IndexedRoute(it.points) } }
                 foundPerRoute = emptyList()
@@ -157,6 +169,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 irs.map { StationFinder.alongRoute(it, lastStations, r) }
             }
         }
+    }
+
+    fun clearVia() {
+        via.job?.cancel()
+        via.text = ""; via.selected = null; via.suggestions = emptyList()
     }
 
     fun selectRoute(i: Int) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -65,6 +66,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             Manifest.permission.ACCESS_COARSE_LOCATION,
                         ))
                     }) { Icon(Icons.Filled.LocationOn, contentDescription = "Ma position") }
+                }
+                PlaceInput("Étape (facultatif)", vm.via, vm::onTextChanged, vm::select) {
+                    if (vm.via.text.isNotEmpty()) {
+                        IconButton(onClick = vm::clearVia) {
+                            Icon(Icons.Filled.Clear, contentDescription = "Retirer l'étape")
+                        }
+                    }
                 }
                 PlaceInput("Arrivée", vm.to, vm::onTextChanged, vm::select) {
                     IconButton(onClick = vm::swap) {
@@ -119,7 +127,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                 onClick = { vm.selectRoute(i) },
                                 label = {
                                     Column(Modifier.padding(vertical = 4.dp)) {
-                                        Text("Itinéraire ${i + 1}", fontWeight = FontWeight.Bold)
+                                        Text(r.label.ifEmpty { "Itinéraire ${i + 1}" }, fontWeight = FontWeight.Bold)
                                         Text("${"%.0f".format(r.distanceM / 1000)} km · ${formatDuration(r.durationS)}")
                                         if (n != null) Text("$n station${if (n > 1) "s" else ""} GPL")
                                     }

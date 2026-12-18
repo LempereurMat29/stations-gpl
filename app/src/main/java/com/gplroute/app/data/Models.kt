@@ -4,7 +4,13 @@ import com.gplroute.app.geo.LatLon
 
 data class Place(val label: String, val position: LatLon)
 
-data class Route(val points: List<LatLon>, val distanceM: Double, val durationS: Double)
+data class Route(
+    val points: List<LatLon>,
+    val distanceM: Double,
+    val durationS: Double,
+    /** Nom affiché : « Le plus rapide », « Sans péage »… */
+    val label: String = "",
+)
 
 data class Station(
     val id: String,

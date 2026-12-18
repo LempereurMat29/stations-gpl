@@ -56,10 +56,16 @@ object Api {
         }
     }
 
-    /** Itinéraire principal suivi des variantes proposées par OSRM (3 au maximum). */
-    suspend fun routes(from: LatLon, to: LatLon): List<Route> = withContext(Dispatchers.IO) {
-        val url = OSRM_URL + "${from.lon},${from.lat};${to.lon},${to.lat}" +
-            "?overview=full&geometries=geojson&alternatives=3"
+    /**
+     * Itinéraire passant par [waypoints] (départ, étapes éventuelles, arrivée).
+     * Sans étape, OSRM ajoute ses propres variantes (3 au maximum).
+     * [exclude] : "toll" (sans péage) ou "motorway" (sans autoroute).
+     */
+    suspend fun routes(waypoints: List<LatLon>, exclude: String? = null): List<Route> = withContext(Dispatchers.IO) {
+        val coords = waypoints.joinToString(";") { "${it.lon},${it.lat}" }
+        val alt = if (waypoints.size == 2) "&alternatives=3" else ""
+        val ex = if (exclude != null) "&exclude=$exclude" else ""
+        val url = OSRM_URL + coords + "?overview=full&geometries=geojson$alt$ex"
         val json = JSONObject(get(url))
         if (json.optString("code") != "Ok") {
             throw IOException("Itinéraire introuvable (${json.optString("message", json.optString("code"))})")
