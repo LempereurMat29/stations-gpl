@@ -416,48 +416,39 @@ private fun PlaceInput(
             ),
             modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         )
-        // Raccourcis vers les lieux enregistrés, et bouton pour enregistrer le lieu choisi.
+        // Liste déroulante quand le champ est actif : lieux enregistrés, puis suggestions d'adresses.
         val sel = field.selected
         val canSave = sel != null && sel.label != "Ma position" && saved.none { it.place == sel }
-        if ((focused || field.text.isEmpty()) && (saved.isNotEmpty() || canSave)) {
-            Row(
-                Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                saved.forEach { sp ->
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.combinedClickable(
+        val q = field.text.trim()
+        val savedShown = if (!focused || sel != null) emptyList() else if (q.isEmpty()) saved else saved.filter {
+            it.name.contains(q, ignoreCase = true) || it.place.label.contains(q, ignoreCase = true)
+        }
+        val showSave = focused && canSave
+        if (savedShown.isNotEmpty() || field.suggestions.isNotEmpty() || showSave) {
+            ElevatedCard(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                savedShown.forEach { sp ->
+                    Column(
+                        Modifier.fillMaxWidth().combinedClickable(
                             onClick = { onSelect(field, sp.place) },
                             onLongClick = {
                                 onDeleteSaved(sp)
                                 android.widget.Toast.makeText(context, "« ${sp.name} » supprimé", android.widget.Toast.LENGTH_SHORT).show()
                             },
-                        ),
+                        ).padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text("${sp.emoji} ${sp.name}", style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        Text("${sp.emoji} ${sp.name}", fontWeight = FontWeight.SemiBold)
+                        Text(sp.place.label, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (canSave && sel != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.clickable { onSaveRequest(sel) },
-                    ) {
-                        Text("＋ Enregistrer ce lieu", style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                    }
-                }
-            }
-        }
-        if (field.suggestions.isNotEmpty()) {
-            ElevatedCard(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                if (savedShown.isNotEmpty() && field.suggestions.isNotEmpty()) HorizontalDivider()
                 field.suggestions.forEach { p ->
                     Text(p.label, Modifier.fillMaxWidth().clickable { onSelect(field, p) }.padding(12.dp))
+                }
+                if (showSave && sel != null) {
+                    if (savedShown.isNotEmpty() || field.suggestions.isNotEmpty()) HorizontalDivider()
+                    Text("＋ Enregistrer ce lieu", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clickable { onSaveRequest(sel) }.padding(12.dp))
                 }
             }
         }
