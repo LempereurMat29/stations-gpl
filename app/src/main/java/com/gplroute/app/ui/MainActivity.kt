@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gplroute.app.data.Place
+import com.gplroute.app.data.Fuel
 import com.gplroute.app.data.SavedPlace
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.focus.onFocusChanged
@@ -102,7 +103,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         if (formExpanded || vm.searchCount == 0) CenterAlignedTopAppBar(
-            title = { Text("⛽ Stations GPL") },
+            title = { Text("⛽ Stations ${vm.fuel.label}") },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 titleContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -120,11 +121,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (vm.aroundMe) "Autour de moi · ${vm.results.size} stations à moins de 50 km" else listOfNotNull(
+                            if (vm.aroundMe) "Autour de moi · ${vm.fuel.label} · ${vm.results.size} stations" else listOfNotNull(
                                 vm.from.text.substringBefore(','),
                                 vm.via.text.takeIf { it.isNotBlank() }?.substringBefore(','),
                                 vm.to.text.substringBefore(','),
-                            ).joinToString(" → ") + " · ${vm.radiusKm.toInt()} km",
+                            ).joinToString(" → ") + " · ${vm.fuel.label} · ${vm.radiusKm.toInt()} km",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = FontWeight.SemiBold,
@@ -164,6 +165,22 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         }
                     }
                 }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Fuel.entries.forEach { f ->
+                        FilterChip(
+                            selected = vm.fuel == f,
+                            onClick = { vm.changeFuel(f) },
+                            label = { Text(f.label, fontWeight = if (vm.fuel == f) FontWeight.Bold else FontWeight.Normal) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        )
+                    }
+                }
                 PlaceInput("Départ", vm.from, vm::onTextChanged, vm::select,
                     saved = vm.savedPlaces, onSaveRequest = { placeToSave = it }, onDeleteSaved = vm::deletePlace) {
                     IconButton(onClick = {
@@ -172,14 +189,6 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             Manifest.permission.ACCESS_COARSE_LOCATION,
                         ))
                     }) { Icon(Icons.Filled.LocationOn, contentDescription = "Ma position") }
-                }
-                PlaceInput("Étape (facultatif)", vm.via, vm::onTextChanged, vm::select,
-                    saved = vm.savedPlaces, onSaveRequest = { placeToSave = it }, onDeleteSaved = vm::deletePlace) {
-                    if (vm.via.text.isNotEmpty()) {
-                        IconButton(onClick = vm::clearVia) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Retirer l'étape")
-                        }
-                    }
                 }
                 PlaceInput(
                     "Arrivée", vm.to, vm::onTextChanged,
@@ -205,7 +214,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = vm.fuelEnabled, onCheckedChange = vm::enableFuel)
                     Spacer(Modifier.width(8.dp))
-                    Text("Calculer mon autonomie GPL")
+                    Text("Calculer mon autonomie")
                 }
                 if (vm.fuelEnabled) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -237,7 +246,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(vertical = 14.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations GPL") }
+                ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations ${vm.fuel.label}") }
                 OutlinedButton(
                     onClick = {
                         hideKeyboard()
@@ -253,7 +262,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 ) {
                     Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Stations GPL autour de moi")
+                    Text("Stations ${vm.fuel.label} autour de moi")
                 }
 
                 vm.status?.let {
@@ -273,7 +282,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 val results = vm.results
                 if (vm.aroundMe) {
                     if (vm.hiddenRuptures > 0) Text(
-                        "${vm.hiddenRuptures} en rupture de GPL masquée${if (vm.hiddenRuptures > 1) "s" else ""}",
+                        "${vm.hiddenRuptures} en rupture de ${vm.fuel.label} masquée${if (vm.hiddenRuptures > 1) "s" else ""}",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
@@ -293,7 +302,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                             style = MaterialTheme.typography.labelMedium)
                                         Text(
                                             "${"%.0f".format(r.distanceM / 1000)} km · ${formatDuration(r.durationS)}" +
-                                                (if (n != null) " · $n GPL" else ""),
+                                                (if (n != null) " · $n station${if (n > 1) "s" else ""}" else ""),
                                             style = MaterialTheme.typography.labelSmall,
                                         )
                                     }
@@ -304,14 +313,14 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 } else {
                     if (route != null) Text(
                         "Trajet ${"%.0f".format(route.distanceM / 1000)} km, ${formatDuration(route.durationS)} : " +
-                            "${results.size} station${if (results.size > 1) "s" else ""} GPL",
+                            "${results.size} station${if (results.size > 1) "s" else ""} ${vm.fuel.label}",
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
                 val plan = vm.fuelPlan
                 val fs = vm.fuelSettings
-                if (plan != null && fs != null) FuelSummary(plan, fs, vm.stationNames)
+                if (plan != null && fs != null) FuelSummary(plan, fs, vm.stationNames, vm.fuel.label)
                 if (!vm.aroundMe) Row(
                     Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +345,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         vm.tripActive && vm.offRoute -> "Hors de l'itinéraire choisi"
                         vm.tripActive && vm.currentAlongM == null -> "Recherche GPS…"
                         vm.tripActive -> "Stations déjà passées masquées"
-                        vm.hiddenRuptures > 0 -> "${vm.hiddenRuptures} en rupture de GPL masquée${if (vm.hiddenRuptures > 1) "s" else ""}"
+                        vm.hiddenRuptures > 0 -> "${vm.hiddenRuptures} en rupture de ${vm.fuel.label} masquée${if (vm.hiddenRuptures > 1) "s" else ""}"
                         else -> null
                     }
                     info?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -361,7 +370,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         FilterChip(vm.sortMode == SortMode.PRICE, { vm.sortMode = SortMode.PRICE },
                             label = { Text("Prix") })
                     }
-                    val cheapest = results.mapNotNull { it.station.gplPrice }.minOrNull()
+                    val cheapest = results.mapNotNull { it.station.price }.minOrNull()
                     LazyColumn(
                         Modifier.fillMaxWidth().weight(1f),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -369,7 +378,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     ) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
                             StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs,
-                                cheapest != null && s.station.gplPrice == cheapest,
+                                cheapest != null && s.station.price == cheapest,
                                 vm.seenDate(s.station), { vm.confirmPrice(s.station) }) { navTarget = s }
                         }
                     }
@@ -471,7 +480,7 @@ private fun StationRow(
     onNavigate: () -> Unit,
 ) {
     val st = s.station
-    val priceStatus = PriceAge.status(st.gplUpdated, st.lastActivity)
+    val priceStatus = PriceAge.status(st.priceUpdated, st.lastActivity)
     val stale = priceStatus == com.gplroute.app.data.PriceStatus.STALE
     val hhmm = passage.format(DateTimeFormatter.ofPattern("HH'h'mm"))
     val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
@@ -509,7 +518,7 @@ private fun StationRow(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                PricePill(st.gplPrice, stale, isCheapest)
+                PricePill(st.price, stale, isCheapest)
             }
             // Badges d'état
             Row(
@@ -537,7 +546,7 @@ private fun StationRow(
                     val liters = (fs.tankL - fs.litersForM(left)).coerceIn(0.0, fs.tankL)
                     Text(
                         "En arrivant : ~${(left / 1000).toInt()} km d'autonomie" +
-                            (st.gplPrice?.let { " · plein ≈ %.0f € (%.0f L)".format(Locale.FRANCE, liters * it, liters) } ?: ""),
+                            (st.price?.let { " · plein ≈ %.0f € (%.0f L)".format(Locale.FRANCE, liters * it, liters) } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -545,7 +554,7 @@ private fun StationRow(
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    st.gplUpdated?.let {
+                    st.priceUpdated?.let {
                         Text(
                             when (priceStatus) {
                                 com.gplroute.app.data.PriceStatus.FRESH -> "Prix du " + formatDate(it)
@@ -562,7 +571,7 @@ private fun StationRow(
                             color = Brand.OpenGreen, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (st.gplPrice != null) {
+                if (st.price != null) {
                     TextButton(onClick = onConfirm, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text(if (seenDate != null) "Revu aujourd'hui" else "J'ai vu ce prix", style = MaterialTheme.typography.labelMedium)
                     }
@@ -598,7 +607,7 @@ private fun StatusBadge(text: String, bg: Color, fg: Color) {
 private val OpenGreen = Brand.OpenGreen
 
 @Composable
-private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.app.data.FuelSettings, names: Map<String, String>) {
+private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.app.data.FuelSettings, names: Map<String, String>, fuelLabel: String) {
     val warn = plan.arrivalRangeM == null
     Surface(
         color = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -610,7 +619,7 @@ private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.a
             Text(
                 when {
                     stops.isEmpty() && !warn -> "⛽ Pas de plein nécessaire"
-                    stops.isEmpty() -> "⚠ Aucune station GPL atteignable à temps"
+                    stops.isEmpty() -> "⚠ Aucune station $fuelLabel atteignable à temps"
                     else -> "⛽ ${stops.size} plein${if (stops.size > 1) "s" else ""} conseillé${if (stops.size > 1) "s" else ""} : " +
                         stops.joinToString(", ") { (names[it.station.id] ?: it.station.city) + " (km ${(it.distanceFromStartM / 1000).toInt()})" }
                 },
@@ -618,8 +627,9 @@ private fun FuelSummary(plan: com.gplroute.app.data.FuelPlan, fs: com.gplroute.a
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                if (warn) "Au-delà du km ${((plan.shortfallFromM ?: 0.0) / 1000).toInt()}, plus de station GPL à portée : fin du trajet à l'essence."
-                else "Il te restera ~${((plan.arrivalRangeM ?: 0.0) / 1000).toInt()} km d'autonomie GPL à l'arrivée " +
+                if (warn) "Au-delà du km ${((plan.shortfallFromM ?: 0.0) / 1000).toInt()}, plus de station $fuelLabel à portée : " +
+                    (if (fuelLabel == "GPL") "fin du trajet à l'essence." else "risque de panne, élargis la distance au trajet.")
+                else "Il te restera ~${((plan.arrivalRangeM ?: 0.0) / 1000).toInt()} km d'autonomie à l'arrivée " +
                     "(réserve de ${fs.reserveKm.toInt()} km gardée, plein = ${(fs.fullRangeM / 1000).toInt()} km).",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -689,7 +699,7 @@ private fun NavigationDialog(t: StationOnRoute, name: String?, destination: Plac
                     open("https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes", "com.waze")
                 }) { Text("Waze : vers la station") }
                 TextButton(onClick = {
-                    open("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode("GPL " + title)})", chooser = true)
+                    open("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(title)})", chooser = true)
                 }) { Text("Autre application…") }
             }
         },

@@ -178,21 +178,22 @@ object Api {
                 ?.let { s.id to it.second }
         }.toMap()
     }
-    /** Texte JSON brut de toutes les stations vendant du GPLc (mis en cache par l'appli). */
-    suspend fun gplStationsRaw(): String = withContext(Dispatchers.IO) {
-        val where = enc("gplc_prix is not null")
-        val select = enc("id,adresse,ville,cp,pop,geom,latitude,longitude,gplc_prix,gplc_maj," +
-            "gplc_rupture_type,horaires_automate_24_24,horaires," +
-            "gazole_maj,sp95_maj,e10_maj,sp98_maj,e85_maj")
+    /** Texte JSON brut de toutes les stations vendant ce carburant (mis en cache par l'appli). */
+    suspend fun stationsRaw(fuel: Fuel): String = withContext(Dispatchers.IO) {
+        val k = fuel.key
+        val where = enc("${k}_prix is not null")
+        val select = enc("id,adresse,ville,cp,pop,geom,latitude,longitude,${k}_prix,${k}_rupture_type," +
+            "horaires_automate_24_24,horaires," + ALL_FUEL_KEYS.joinToString(",") { "${it}_maj" })
         get("$FUEL_URL?where=$where&select=$select")
     }
 
-    fun parseStations(raw: String): List<Station> {
+    fun parseStations(raw: String, fuel: Fuel): List<Station> {
         val arr = JSONArray(raw)
-        return (0 until arr.length()).mapNotNull { i -> parseStation(arr.getJSONObject(i)) }
+        return (0 until arr.length()).mapNotNull { i -> parseStation(arr.getJSONObject(i), fuel) }
     }
 
-    private fun parseStation(o: JSONObject): Station? {
+    private fun parseStation(o: JSONObject, fuel: Fuel): Station? {
+        val k = fuel.key
         val pos = o.optJSONObject("geom")?.let { g ->
             val lat = g.optDouble("lat")
             val lon = g.optDouble("lon")
@@ -204,7 +205,7 @@ object Api {
             if (lat == null || lon == null) null else LatLon(lat / 100_000.0, lon / 100_000.0)
         } ?: return null
 
-        val price = when (val p = o.opt("gplc_prix")) {
+        val price = when (val p = o.opt("${k}_prix")) {
             is Number -> p.toDouble()
             is String -> p.replace(',', '.').toDoubleOrNull()
             else -> null
@@ -216,12 +217,12 @@ object Api {
             city = o.optString("ville").trim(),
             postalCode = o.optString("cp").trim(),
             position = pos,
-            gplPrice = price,
-            gplUpdated = o.optString("gplc_maj").takeIf { it.isNotBlank() && it != "null" },
-            lastActivity = listOf("gazole_maj", "sp95_maj", "e10_maj", "sp98_maj", "e85_maj")
+            price = price,
+            priceUpdated = o.optString("${k}_maj").takeIf { it.isNotBlank() && it != "null" },
+            lastActivity = ALL_FUEL_KEYS.filter { it != k }.map { "${it}_maj" }
                 .map { o.optString(it) }.filter { it.isNotBlank() && it != "null" }
                 .maxByOrNull { PriceAge.parse(it) ?: java.time.LocalDateTime.MIN },
-            gplRupture = o.optString("gplc_rupture_type").takeIf { it.isNotBlank() && it != "null" },
+            rupture = o.optString("${k}_rupture_type").takeIf { it.isNotBlank() && it != "null" },
             automate24 = o.optString("horaires_automate_24_24").equals("Oui", ignoreCase = true),
             hours = runCatching { parseHours(o.opt("horaires")) }.getOrNull(),
             onHighway = o.optString("pop") == "A",

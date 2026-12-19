@@ -177,17 +177,17 @@ private class MapHolder(ctx: Context) {
             })
         }
 
-        val cheapest = stations.mapNotNull { it.station.gplPrice }.minOrNull()
+        val cheapest = stations.mapNotNull { it.station.price }.minOrNull()
         stations.forEach { s ->
             val st = s.station
             val name = names[st.id]
-            val price = st.gplPrice?.let { "%.3f €".format(Locale.FRANCE, it) } ?: "prix ?"
+            val price = st.price?.let { "%.3f €".format(Locale.FRANCE, it) } ?: "prix ?"
             map.overlays.add(Marker(map).apply {
                 position = GeoPoint(st.position.lat, st.position.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                val stale = com.gplroute.app.data.PriceAge.status(st.gplUpdated, st.lastActivity) == com.gplroute.app.data.PriceStatus.STALE
-                icon = labelIcon(name ?: st.city, price, st.gplPrice != null && st.gplPrice == cheapest && !stale, stale)
-                title = "${name ?: "Station"} : GPL $price"
+                val stale = com.gplroute.app.data.PriceAge.status(st.priceUpdated, st.lastActivity) == com.gplroute.app.data.PriceStatus.STALE
+                icon = labelIcon(name ?: st.city, price, st.price != null && st.price == cheapest && !stale, stale)
+                title = "${name ?: "Station"} : $price"
                 setOnMarkerClickListener { _, _ -> onStationClick(s); true }
                 snippet = "${st.address}, ${st.postalCode} ${st.city}<br>km %.0f du trajet".format(s.distanceFromStartM / 1000)
             })

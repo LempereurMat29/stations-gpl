@@ -53,8 +53,8 @@ enum class PriceStatus {
 }
 
 object PriceAge {
-    fun status(gplUpdated: String?, lastActivity: String?, now: LocalDateTime = LocalDateTime.now(), days: Long = 7): PriceStatus = when {
-        !isStale(gplUpdated, now, days) -> PriceStatus.FRESH
+    fun status(priceUpdated: String?, lastActivity: String?, now: LocalDateTime = LocalDateTime.now(), days: Long = 7): PriceStatus = when {
+        !isStale(priceUpdated, now, days) -> PriceStatus.FRESH
         lastActivity != null && parse(lastActivity) != null && !isStale(lastActivity, now, days) -> PriceStatus.UNCHANGED
         else -> PriceStatus.STALE
     }

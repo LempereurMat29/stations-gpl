@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gplroute.app.data.Api
 import com.gplroute.app.data.Favorite
+import com.gplroute.app.data.Fuel
 import com.gplroute.app.data.SavedPlace
 import com.gplroute.app.data.SavedPlacesStore
 import com.gplroute.app.data.FuelPlan
@@ -110,7 +111,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }.toMap()
 
     fun confirmPrice(st: com.gplroute.app.data.Station) {
-        val price = st.gplPrice ?: return
+        val price = st.price ?: return
         val now = LocalDateTime.now().withNano(0).toString()
         seenPrefs.edit().putString(st.id, "$price|$now").apply()
         seenPrices = seenPrices + (st.id to (price to now))
@@ -118,7 +119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Date à laquelle l'utilisateur a vu ce prix, si c'est toujours le même prix. */
     fun seenDate(st: com.gplroute.app.data.Station): String? =
-        seenPrices[st.id]?.takeIf { (p, _) -> st.gplPrice != null && kotlin.math.abs(p - st.gplPrice) < 0.0005 }?.second
+        seenPrices[st.id]?.takeIf { (p, _) -> st.price != null && kotlin.math.abs(p - st.price) < 0.0005 }?.second
 
     /** Trajets favoris. */
     var favorites by mutableStateOf(favStore.load())
@@ -151,6 +152,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val via = PlaceField()
 
     var mapStyle by mutableStateOf(MapStyle.IGN_PLAN)
+
+    /** Carburant recherché (GPL par défaut), mémorisé. */
+    private val fuelPrefs = app.getSharedPreferences("carburant", android.content.Context.MODE_PRIVATE)
+    var fuel by mutableStateOf(
+        runCatching { Fuel.valueOf(fuelPrefs.getString("choix", Fuel.GPL.name)!!) }.getOrDefault(Fuel.GPL)
+    )
+        private set
+
+    /** Change de carburant et relance la recherche en cours, s'il y en a une. */
+    fun changeFuel(f: Fuel) {
+        if (f == fuel) return
+        fuel = f
+        fuelPrefs.edit().putString("choix", f.name).apply()
+        if (searchCount == 0 || loading) return
+        if (aroundMe) { searchAroundMe(); return }
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                status = "Chargement des stations ${f.label}…"
+                lastStations = repo.load(f).stations
+                refilter()
+                status = null
+            } catch (e: Exception) {
+                status = null
+                error = e.message ?: e.toString()
+            } finally {
+                loading = false
+            }
+        }
+    }
 
     /** Nom / enseigne des stations (id -> nom), complété au fur et à mesure via OpenStreetMap. */
     var stationNames by mutableStateOf<Map<String, String>>(emptyMap())
@@ -191,13 +223,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         get() {
             if (aroundMe) return when (sortMode) {
                 SortMode.ROUTE_ORDER -> aroundList
-                SortMode.PRICE -> aroundList.sortedBy { it.station.gplPrice ?: Double.MAX_VALUE }
+                SortMode.PRICE -> aroundList.sortedBy { it.station.price ?: Double.MAX_VALUE }
             }
             val cur = currentAlongM
             val ahead = if (tripActive && cur != null) found.filter { it.distanceFromStartM >= cur - 300 } else found
             return when (sortMode) {
                 SortMode.ROUTE_ORDER -> ahead
-                SortMode.PRICE -> ahead.sortedBy { it.station.gplPrice ?: Double.MAX_VALUE }
+                SortMode.PRICE -> ahead.sortedBy { it.station.price ?: Double.MAX_VALUE }
             }
         }
 
@@ -232,10 +264,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Recherche de ta position…"
                 val pos = LocationHelper.current(getApplication())
                     ?: throw IllegalStateException("Position introuvable. Vérifie que la localisation est activée.")
-                status = "Chargement des stations GPL…"
-                val res = repo.load()
+                status = "Chargement des stations ${fuel.label}…"
+                val res = repo.load(fuel)
                 lastStations = res.stations
-                val (ok, ruptures) = res.stations.partition { it.gplRupture == null }
+                val (ok, ruptures) = res.stations.partition { it.rupture == null }
                 fun near(list: List<com.gplroute.app.data.Station>) = list.mapNotNull { st ->
                     val d = IndexedRoute.haversine(pos, st.position)
                     if (d <= aroundRadiusM) StationOnRoute(st, d, d) else null
@@ -402,8 +434,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 aroundMe = false
                 routes = rs
                 searchCount++
-                status = "Chargement des stations GPL…"
-                val res = repo.load()
+                status = "Chargement des stations ${fuel.label}…"
+                val res = repo.load(fuel)
                 lastStations = res.stations
                 refilter()
                 status = null
@@ -422,7 +454,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (irs.isEmpty()) return
         viewModelScope.launch {
             val r = radiusKm * 1000.0
-            val (ok, ruptures) = lastStations.partition { it.gplRupture == null }
+            val (ok, ruptures) = lastStations.partition { it.rupture == null }
             foundPerRoute = withContext(Dispatchers.Default) {
                 irs.map { StationFinder.alongRoute(it, ok, r) }
             }

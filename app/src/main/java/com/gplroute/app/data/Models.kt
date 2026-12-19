@@ -19,11 +19,11 @@ data class Station(
     val postalCode: String,
     val position: LatLon,
     /** Prix du GPLc en €/L. */
-    val gplPrice: Double?,
+    val price: Double?,
     /** Date de dernière mise à jour du prix (ISO 8601). */
-    val gplUpdated: String?,
+    val priceUpdated: String?,
     /** Type de rupture de GPL (« temporaire », « definitive »), null si disponible. */
-    val gplRupture: String? = null,
+    val rupture: String? = null,
     /** Automate 24h/24 (paiement par carte). */
     val automate24: Boolean = false,
     /** Horaires d'ouverture, null si inconnus. */
