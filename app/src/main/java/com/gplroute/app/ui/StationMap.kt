@@ -185,7 +185,7 @@ private class MapHolder(ctx: Context) {
             map.overlays.add(Marker(map).apply {
                 position = GeoPoint(st.position.lat, st.position.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                val stale = com.gplroute.app.data.PriceAge.isStale(st.gplUpdated)
+                val stale = com.gplroute.app.data.PriceAge.status(st.gplUpdated, st.lastActivity) == com.gplroute.app.data.PriceStatus.STALE
                 icon = labelIcon(name ?: st.city, price, st.gplPrice != null && st.gplPrice == cheapest && !stale, stale)
                 title = "${name ?: "Station"} : GPL $price"
                 setOnMarkerClickListener { _, _ -> onStationClick(s); true }

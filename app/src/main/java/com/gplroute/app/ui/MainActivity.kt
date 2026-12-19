@@ -369,7 +369,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     ) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
                             StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs,
-                                cheapest != null && s.station.gplPrice == cheapest) { navTarget = s }
+                                cheapest != null && s.station.gplPrice == cheapest,
+                                vm.seenDate(s.station), { vm.confirmPrice(s.station) }) { navTarget = s }
                         }
                     }
                 } else {
@@ -465,10 +466,13 @@ private fun StationRow(
     plan: com.gplroute.app.data.FuelPlan?,
     fs: com.gplroute.app.data.FuelSettings?,
     isCheapest: Boolean,
+    seenDate: String?,
+    onConfirm: () -> Unit,
     onNavigate: () -> Unit,
 ) {
     val st = s.station
-    val stale = PriceAge.isStale(st.gplUpdated)
+    val priceStatus = PriceAge.status(st.gplUpdated, st.lastActivity)
+    val stale = priceStatus == com.gplroute.app.data.PriceStatus.STALE
     val hhmm = passage.format(DateTimeFormatter.ofPattern("HH'h'mm"))
     val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
     val stop = plan != null && plan.stops.any { it.station.id == st.id }
@@ -539,13 +543,30 @@ private fun StationRow(
                     )
                 }
             }
-            st.gplUpdated?.let {
-                Text(
-                    (if (stale) "Dernier prix transmis le " else "Prix du ") + formatDate(it),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    st.gplUpdated?.let {
+                        Text(
+                            when (priceStatus) {
+                                com.gplroute.app.data.PriceStatus.FRESH -> "Prix du " + formatDate(it)
+                                com.gplroute.app.data.PriceStatus.UNCHANGED -> "Inchangé depuis le " + formatDay(it) +
+                                    (st.lastActivity?.let { a -> " · station à jour le " + formatDay(a) } ?: "")
+                                com.gplroute.app.data.PriceStatus.STALE -> "Dernier prix transmis le " + formatDate(it)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    seenDate?.let {
+                        Text("✓ Vu par toi le " + formatDate(it), style = MaterialTheme.typography.labelSmall,
+                            color = Brand.OpenGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (st.gplPrice != null) {
+                    TextButton(onClick = onConfirm, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text(if (seenDate != null) "Revu aujourd'hui" else "J'ai vu ce prix", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
     }
@@ -684,6 +705,8 @@ private fun formatDuration(s: Double): String {
     return if (min < 60) "$min min" else "${min / 60} h ${"%02d".format(min % 60)}"
 }
 
-private fun formatDate(iso: String): String = runCatching {
-    OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("dd/MM/yyyy à HH'h'mm"))
-}.getOrElse { iso.take(10) }
+private fun formatDay(iso: String): String =
+    PriceAge.parse(iso)?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) ?: iso.take(10)
+
+private fun formatDate(iso: String): String =
+    PriceAge.parse(iso)?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy à HH'h'mm")) ?: iso.take(10)

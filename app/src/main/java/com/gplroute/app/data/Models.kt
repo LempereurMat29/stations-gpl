@@ -28,6 +28,8 @@ data class Station(
     val automate24: Boolean = false,
     /** Horaires d'ouverture, null si inconnus. */
     val hours: WeekHours? = null,
+    /** Dernière mise à jour d'un autre carburant (ISO 8601) : montre que la station transmet ses prix. */
+    val lastActivity: String? = null,
     /** Station d'autoroute. */
     val onHighway: Boolean = false,
 )

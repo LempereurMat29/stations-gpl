@@ -97,6 +97,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         placesStore.save(savedPlaces)
     }
 
+    // --- Prix vus par l'utilisateur (« J'ai vu ce prix ») ---
+    private val seenPrefs = app.getSharedPreferences("prix_vus", android.content.Context.MODE_PRIVATE)
+    /** id station -> (prix vu, date ISO) */
+    var seenPrices by mutableStateOf(loadSeen())
+        private set
+
+    private fun loadSeen(): Map<String, Pair<Double, String>> = seenPrefs.all.mapNotNull { (k, v) ->
+        val parts = (v as? String)?.split('|') ?: return@mapNotNull null
+        val price = parts.getOrNull(0)?.toDoubleOrNull() ?: return@mapNotNull null
+        k to (price to (parts.getOrNull(1) ?: return@mapNotNull null))
+    }.toMap()
+
+    fun confirmPrice(st: com.gplroute.app.data.Station) {
+        val price = st.gplPrice ?: return
+        val now = LocalDateTime.now().withNano(0).toString()
+        seenPrefs.edit().putString(st.id, "$price|$now").apply()
+        seenPrices = seenPrices + (st.id to (price to now))
+    }
+
+    /** Date à laquelle l'utilisateur a vu ce prix, si c'est toujours le même prix. */
+    fun seenDate(st: com.gplroute.app.data.Station): String? =
+        seenPrices[st.id]?.takeIf { (p, _) -> st.gplPrice != null && kotlin.math.abs(p - st.gplPrice) < 0.0005 }?.second
+
     /** Trajets favoris. */
     var favorites by mutableStateOf(favStore.load())
         private set

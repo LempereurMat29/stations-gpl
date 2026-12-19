@@ -42,10 +42,27 @@ data class WeekHours(val days: Map<Int, DayHours>) {
     }
 }
 
+/** Fraîcheur du prix GPL. */
+enum class PriceStatus {
+    /** Mis à jour il y a moins de 7 jours. */
+    FRESH,
+    /** Pas de changement depuis longtemps, mais la station transmet ses autres prix : sans doute toujours bon. */
+    UNCHANGED,
+    /** Station qui ne transmet plus rien depuis plus de 7 jours. */
+    STALE,
+}
+
 object PriceAge {
+    fun status(gplUpdated: String?, lastActivity: String?, now: LocalDateTime = LocalDateTime.now(), days: Long = 7): PriceStatus = when {
+        !isStale(gplUpdated, now, days) -> PriceStatus.FRESH
+        lastActivity != null && parse(lastActivity) != null && !isStale(lastActivity, now, days) -> PriceStatus.UNCHANGED
+        else -> PriceStatus.STALE
+    }
+
     /** Date de mise à jour du prix (ISO 8601, avec ou sans fuseau). */
     fun parse(iso: String?): LocalDateTime? {
         if (iso.isNullOrBlank()) return null
+        val iso = iso.trim().replace(' ', 'T')
         return runCatching {
             OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
         }.getOrNull() ?: runCatching { LocalDateTime.parse(iso.take(19)) }.getOrNull()

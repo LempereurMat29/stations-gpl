@@ -182,7 +182,8 @@ object Api {
     suspend fun gplStationsRaw(): String = withContext(Dispatchers.IO) {
         val where = enc("gplc_prix is not null")
         val select = enc("id,adresse,ville,cp,pop,geom,latitude,longitude,gplc_prix,gplc_maj," +
-            "gplc_rupture_type,horaires_automate_24_24,horaires")
+            "gplc_rupture_type,horaires_automate_24_24,horaires," +
+            "gazole_maj,sp95_maj,e10_maj,sp98_maj,e85_maj")
         get("$FUEL_URL?where=$where&select=$select")
     }
 
@@ -217,6 +218,9 @@ object Api {
             position = pos,
             gplPrice = price,
             gplUpdated = o.optString("gplc_maj").takeIf { it.isNotBlank() && it != "null" },
+            lastActivity = listOf("gazole_maj", "sp95_maj", "e10_maj", "sp98_maj", "e85_maj")
+                .map { o.optString(it) }.filter { it.isNotBlank() && it != "null" }
+                .maxByOrNull { PriceAge.parse(it) ?: java.time.LocalDateTime.MIN },
             gplRupture = o.optString("gplc_rupture_type").takeIf { it.isNotBlank() && it != "null" },
             automate24 = o.optString("horaires_automate_24_24").equals("Oui", ignoreCase = true),
             hours = runCatching { parseHours(o.opt("horaires")) }.getOrNull(),
