@@ -141,11 +141,10 @@ class PriceStatusTest {
     private val now = java.time.LocalDateTime.of(2026, 12, 19, 8, 0)
     @Test fun statuses() {
         val pa = com.gplroute.app.data.PriceAge
-        val st = com.gplroute.app.data.PriceStatus
-        assertEquals(st.FRESH, pa.status("2026-12-18T09:00:00", null, now))
+        assertEquals(com.gplroute.app.data.PriceStatus.FRESH, pa.status("2026-12-18T09:00:00", null, now))
         // cas de Pleyben : GPL au 06/08, gazole au 18/12
-        assertEquals(st.UNCHANGED, pa.status("2026-08-06 14:13:41", "2026-12-18 08:55:23", now))
-        assertEquals(st.STALE, pa.status("2026-08-06T14:13:41", "2026-09-01T10:00:00", now))
-        assertEquals(st.STALE, pa.status("2026-08-06T14:13:41", null, now))
+        assertEquals(com.gplroute.app.data.PriceStatus.UNCHANGED, pa.status("2026-08-06 14:13:41", "2026-12-18 08:55:23", now))
+        assertEquals(com.gplroute.app.data.PriceStatus.STALE, pa.status("2026-08-06T14:13:41", "2026-09-01T10:00:00", now))
+        assertEquals(com.gplroute.app.data.PriceStatus.STALE, pa.status("2026-08-06T14:13:41", null, now))
     }
 }
