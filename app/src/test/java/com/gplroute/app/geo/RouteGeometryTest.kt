@@ -148,3 +148,27 @@ class PriceStatusTest {
         assertEquals(com.gplroute.app.data.PriceStatus.STALE, pa.status("2026-08-06T14:13:41", null, now))
     }
 }
+
+class HolidaysTest {
+    private val h = com.gplroute.app.data.Holidays
+    private fun d(y: Int, m: Int, day: Int) = java.time.LocalDate.of(y, m, day)
+
+    @Test fun easterDates() {
+        assertEquals(d(2026, 4, 5), h.easter(2026))
+        assertEquals(d(2027, 3, 28), h.easter(2027))
+        assertEquals(d(2024, 3, 31), h.easter(2024))
+    }
+
+    @Test fun mothersDay() {
+        assertEquals(d(2026, 5, 31), h.mothersDay(2026))
+        assertEquals(d(2024, 5, 26), h.mothersDay(2024))
+    }
+
+    @Test fun holidaysByDate() {
+        assertEquals("Noël", h.at(d(2026, 12, 20))?.name)
+        assertEquals("Nouvel An", h.at(d(2027, 1, 1))?.name)
+        assertEquals("Pâques", h.at(d(2027, 3, 25))?.name)
+        assertEquals("Halloween", h.at(d(2026, 10, 31))?.name)
+        assertNull(h.at(d(2026, 9, 15)))
+    }
+}

@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -101,9 +102,12 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { mapPermTick++ }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+    val holiday = remember { com.gplroute.app.data.Holidays.at(java.time.LocalDate.now()) }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    holiday?.let { FestiveBackground(it) }
+    Scaffold(containerColor = Color.Transparent, topBar = {
         if (formExpanded || vm.searchCount == 0) CenterAlignedTopAppBar(
-            title = { Text("⛽ Stations ${vm.fuel.label}") },
+            title = { Text((holiday?.symbols?.first() ?: "⛽") + " Stations ${vm.fuel.label}") },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 titleContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -164,6 +168,15 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             )
                         }
                     }
+                }
+                holiday?.let {
+                    Text(
+                        it.symbols.take(2).joinToString("") + " " + it.greeting,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 }
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
@@ -391,6 +404,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 }
             }
         }
+    }
     }
 }
 
