@@ -14,8 +14,8 @@ FUEL = ("https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
 OVERPASS = ["https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter"]
-QUERY = ('[out:json][timeout:600];area["ISO3166-1"="FR"][admin_level=2]->.fr;'
-         'nwr["amenity"="fuel"](area.fr);out center tags;')
+# France métropolitaine découpée en carrés de 2° pour des requêtes légères.
+TILES = [(la, lo, la + 2, lo + 2) for la in range(41, 51, 2) for lo in range(-6, 10, 2)]
 
 
 def fetch(url, data=None, timeout=900):
@@ -31,15 +31,22 @@ for s in json.loads(fetch(FUEL)):
         official.append((str(s["id"]), float(g["lat"]), float(g["lon"])))
 print("stations officielles :", len(official))
 
-osm = None
-for url in OVERPASS:
-    try:
-        osm = json.loads(fetch(url, urllib.parse.urlencode({"data": QUERY}).encode()))["elements"]
-        print("Overpass :", url, len(osm), "stations OSM")
-        break
-    except Exception as e:
-        print("échec Overpass", url, e)
-        time.sleep(30)
+osm, failed = [], 0
+for (s_, w, n, e) in TILES:
+    q = f'[out:json][timeout:180];nwr["amenity"="fuel"]({s_},{w},{n},{e});out center tags;'
+    for attempt in range(6):
+        url = OVERPASS[attempt % len(OVERPASS)]
+        try:
+            raw = fetch(url, urllib.parse.urlencode({"data": q}).encode(), timeout=240)
+            osm += json.loads(raw)["elements"]
+            break
+        except Exception as ex:
+            print("échec", (s_, w), url, ex)
+            time.sleep(10 * (attempt + 1))
+    else:
+        failed += 1
+    time.sleep(2)
+print("stations OSM :", len(osm), "· carrés en échec :", failed)
 if not osm:
     sys.exit("aucune réponse Overpass")
 
