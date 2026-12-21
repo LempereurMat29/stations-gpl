@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.viewModelScope
 import com.gplroute.app.data.Api
 import com.gplroute.app.data.Favorite
@@ -220,6 +221,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Nom / enseigne des stations (id -> nom), complété au fur et à mesure via OpenStreetMap. */
     var stationNames by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Identifiant Wikidata de l'enseigne de chaque station, et logos déjà chargés. */
+    private var stationBrands = mapOf<String, String>()
+    var brandLogos by mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+        private set
+    private val logos = com.gplroute.app.data.BrandLogos(app)
+    private val logosTried = mutableSetOf<String>()
+
+    fun logoFor(stationId: String) = stationBrands[stationId]?.let { brandLogos[it] }
         private set
     private val namesTried = mutableSetOf<String>()
 
@@ -558,7 +567,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .filter { it.id !in namesTried }
         todo.chunked(40).forEach { chunk ->
             namesTried += chunk.map { it.id }
-            runCatching { Api.stationNames(chunk) }.onSuccess { stationNames = stationNames + it }
+            runCatching { Api.stationNames(chunk) }.onSuccess { found ->
+                stationNames = stationNames + found.mapValues { it.value.name }
+                stationBrands = stationBrands + found.mapNotNull { (id, o) -> o.brandWikidata?.let { id to it } }
+                found.values.mapNotNull { it.brandWikidata }.distinct().filter { logosTried.add(it) }.forEach { q ->
+                    logos.load(q)?.let { brandLogos = brandLogos + (q to it.asImageBitmap()) }
+                }
+            }
         }
     }
 

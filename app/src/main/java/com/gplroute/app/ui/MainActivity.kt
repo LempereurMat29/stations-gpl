@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -106,7 +107,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     preview?.let { (t, tier) ->
         ModalBottomSheet(onDismissRequest = { preview = null }) {
             StationPreview(
-                t, vm.stationNames[t.station.id], tier, vm.passageTime(t), vm.seenDate(t.station),
+                t, vm.stationNames[t.station.id], vm.logoFor(t.station.id), tier, vm.passageTime(t), vm.seenDate(t.station),
                 onGo = { preview = null; navTarget = t },
                 onConfirm = { vm.confirmPrice(t.station) },
                 onReport = { preview = null; vm.startReport(t) },
@@ -114,8 +115,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         }
     }
     navTarget?.let { t ->
-        NavigationDialog(t, vm.stationNames[t.station.id], vm.destination,
-            onReport = { navTarget = null; vm.startReport(t) }) { navTarget = null }
+        NavigationDialog(t, vm.stationNames[t.station.id], vm.destination) { navTarget = null }
     }
     val explorePermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -401,7 +401,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                             cheapest != null && s.station.price == cheapest,
                                             vm.seenDate(s.station), { vm.confirmPrice(s.station) },
                                             tier = tierOf(list, s),
-                                            aroundWhat = if (vm.exploreFromMe) "de toi" else "du centre de la zone") { navTarget = s }
+                                            logo = vm.logoFor(s.station.id),
+                                            aroundWhat = if (vm.exploreFromMe) "de toi" else "du centre de la zone") { preview = s to tierOf(list, s) }
                                     }
                                 }
                             }
@@ -496,7 +497,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
                             StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs,
                                 cheapest != null && s.station.price == cheapest,
-                                vm.seenDate(s.station), { vm.confirmPrice(s.station) }, tier = tierOf(results, s)) { navTarget = s }
+                                vm.seenDate(s.station), { vm.confirmPrice(s.station) }, tier = tierOf(results, s), logo = vm.logoFor(s.station.id)) { preview = s to tierOf(results, s) }
                         }
                     }
                 } else {
@@ -596,6 +597,7 @@ private fun StationRow(
     seenDate: String?,
     onConfirm: () -> Unit,
     tier: PriceTier? = null,
+    logo: androidx.compose.ui.graphics.ImageBitmap? = null,
     aroundWhat: String = "de toi",
     onNavigate: () -> Unit,
 ) {
@@ -613,7 +615,7 @@ private fun StationRow(
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandLogo(name, st.city)
+                BrandLogo(name, st.city, logo)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val where = when {
@@ -733,9 +735,20 @@ private fun tierOf(list: List<StationOnRoute>, s: StationOnRoute): PriceTier? {
     return PriceTiers.of(list.map { it.station }.filter { fresh(it) }.mapNotNull { it.price }).tier(price)
 }
 
-/** Pastille aux initiales et à la couleur de l'enseigne. */
+/** Logo de l'enseigne (sinon pastille à ses initiales et à sa couleur). */
 @Composable
-private fun BrandLogo(name: String?, city: String) {
+private fun BrandLogo(name: String?, city: String, logo: androidx.compose.ui.graphics.ImageBitmap?) {
+    if (logo != null) {
+        Box(
+            Modifier.size(44.dp).background(Color.White, RoundedCornerShape(12.dp))
+                .border(1.dp, Color(0xFFDCE2DD), RoundedCornerShape(12.dp)).padding(5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.foundation.Image(logo, contentDescription = name, modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+        return
+    }
     val c = BrandStyle.color(name)?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
     Box(
         Modifier.size(44.dp).background(c, RoundedCornerShape(12.dp)),
@@ -749,7 +762,7 @@ private fun BrandLogo(name: String?, city: String) {
 /** Aperçu d'une station, affiché en bas de l'écran quand on la touche sur la carte. */
 @Composable
 private fun StationPreview(
-    t: StationOnRoute, name: String?, tier: PriceTier?, passage: java.time.LocalDateTime, seenDate: String?,
+    t: StationOnRoute, name: String?, logo: androidx.compose.ui.graphics.ImageBitmap?, tier: PriceTier?, passage: java.time.LocalDateTime, seenDate: String?,
     onGo: () -> Unit, onConfirm: () -> Unit, onReport: () -> Unit,
 ) {
     val st = t.station
@@ -758,7 +771,7 @@ private fun StationPreview(
     val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandLogo(name, st.city)
+            BrandLogo(name, st.city, logo)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(name ?: st.address, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
@@ -882,7 +895,7 @@ private fun SavePlaceDialog(place: Place, onSave: (String) -> Unit, onDismiss: (
 
 @Composable
 private fun NavigationDialog(
-    t: StationOnRoute, name: String?, destination: Place?, onReport: () -> Unit, onDismiss: () -> Unit,
+    t: StationOnRoute, name: String?, destination: Place?, onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val p = t.station.position
@@ -919,8 +932,6 @@ private fun NavigationDialog(
                 TextButton(onClick = {
                     open("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(title)})", chooser = true)
                 }) { Text("Autre application…") }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                TextButton(onClick = onReport) { Text("📍 Position incorrecte ? La corriger") }
             }
         },
         confirmButton = {},

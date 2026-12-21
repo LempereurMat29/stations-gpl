@@ -152,7 +152,7 @@ object Api {
      * Nom ou enseigne de chaque station, d'après les stations-service OpenStreetMap
      * à moins de 250 m. Renvoie id de station -> nom (stations non trouvées absentes).
      */
-    suspend fun stationNames(stations: List<Station>): Map<String, String> = withContext(Dispatchers.IO) {
+    suspend fun stationNames(stations: List<Station>): Map<String, OsmStation> = withContext(Dispatchers.IO) {
         if (stations.isEmpty()) return@withContext emptyMap()
         val parts = stations.joinToString("") {
             "nwr[\"amenity\"=\"fuel\"](around:250,${it.position.lat},${it.position.lon});"
@@ -165,9 +165,10 @@ object Api {
             val tags = e.optJSONObject("tags") ?: return@mapNotNull null
             val name = tags.optString("brand").ifBlank { tags.optString("name") }.ifBlank { return@mapNotNull null }
             val ref = tags.optString("ref:FR:prix-carburants")
+            val brandQ = tags.optString("brand:wikidata").takeIf { it.matches(Regex("Q[0-9]+")) }
             val lat = if (e.has("lat")) e.getDouble("lat") else e.optJSONObject("center")?.optDouble("lat") ?: return@mapNotNull null
             val lon = if (e.has("lon")) e.getDouble("lon") else e.optJSONObject("center")?.optDouble("lon") ?: return@mapNotNull null
-            Triple(LatLon(lat, lon), name, ref)
+            Triple(LatLon(lat, lon), OsmStation(name, brandQ), ref)
         }
         stations.mapNotNull { s ->
             // Lien officiel OSM <-> flux carburants s'il existe, sinon la station OSM la plus proche.
@@ -263,3 +264,6 @@ object Api {
         return if (days.isEmpty()) null else WeekHours(days)
     }
 }
+
+/** Nom d'une station dans OpenStreetMap et identifiant Wikidata de son enseigne. */
+data class OsmStation(val name: String, val brandWikidata: String?)
