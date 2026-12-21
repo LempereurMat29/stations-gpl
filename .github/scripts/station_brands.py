@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 UA = "StationsGPL-build/1.0 (https://github.com/LempereurMat29/stations-gpl)"
 FUEL = ("https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
         "prix-des-carburants-en-france-flux-instantane-v2/exports/json?select=id,geom")
-OVERPASS = ["https://overpass-api.de/api/interpreter",
+OVERPASS = ["https://overpass.openstreetmap.fr/api/interpreter",
+            "https://overpass-api.de/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter"]
 # France métropolitaine découpée en carrés de 2° pour des requêtes légères.
@@ -33,16 +34,16 @@ print("stations officielles :", len(official))
 
 osm, failed = [], 0
 for (s_, w, n, e) in TILES:
-    q = f'[out:json][timeout:180];nwr["amenity"="fuel"]({s_},{w},{n},{e});out center tags;'
-    for attempt in range(6):
+    q = f'[out:json][timeout:90];nwr["amenity"="fuel"]({s_},{w},{n},{e});out center tags;'
+    for attempt in range(4):
         url = OVERPASS[attempt % len(OVERPASS)]
         try:
-            raw = fetch(url, urllib.parse.urlencode({"data": q}).encode(), timeout=240)
+            raw = fetch(url, urllib.parse.urlencode({"data": q}).encode(), timeout=120)
             osm += json.loads(raw)["elements"]
             break
         except Exception as ex:
             print("échec", (s_, w), url, ex)
-            time.sleep(10 * (attempt + 1))
+            time.sleep(5 * (attempt + 1))
     else:
         failed += 1
     time.sleep(2)

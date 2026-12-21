@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Rapprocher les stations officielles et OpenStreetMap
-        run: python3 .github/scripts/station_brands.py
+        timeout-minutes: 40
+        run: python3 -u .github/scripts/station_brands.py
       - name: Enregistrer le fichier
         run: |
           git config user.name "github-actions[bot]"
