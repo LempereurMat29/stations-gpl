@@ -306,12 +306,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 }
                 val start = vm.exploreStart
                 if (start != null) {
-                    var exploreTab by remember { mutableIntStateOf(0) }
+                    // Même ordre que pour un trajet : Liste puis Carte (la carte reste affichée au départ).
+                    var exploreTab by remember { mutableIntStateOf(1) }
                     var byPrice by remember { mutableStateOf(true) }
                     TabRow(selectedTabIndex = exploreTab) {
-                        Tab(selected = exploreTab == 0, onClick = { exploreTab = 0 }, text = { Text("Carte") })
-                        Tab(selected = exploreTab == 1, onClick = { hideKeyboard(); exploreTab = 1 },
+                        Tab(selected = exploreTab == 0, onClick = { hideKeyboard(); exploreTab = 0 },
                             text = { Text("Liste (${vm.exploreStations.size})") })
+                        Tab(selected = exploreTab == 1, onClick = { exploreTab = 1 }, text = { Text("Carte") })
                     }
                     // La carte reste en place sous la liste, pour garder la zone affichée.
                     Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -321,7 +322,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             Modifier.fillMaxSize(),
                             explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
                         )
-                        if (exploreTab == 1) {
+                        if (exploreTab == 0) {
                             val list = if (byPrice) vm.exploreStations.sortedBy { it.station.price ?: Double.MAX_VALUE }
                                 else vm.exploreStations
                             val cheapest = list.mapNotNull { it.station.price }.minOrNull()
