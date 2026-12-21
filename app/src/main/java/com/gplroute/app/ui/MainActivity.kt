@@ -429,21 +429,6 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = vm.tripActive,
-                        onClick = {
-                            if (vm.tripActive) vm.stopTrip() else {
-                                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                                    context, Manifest.permission.ACCESS_FINE_LOCATION,
-                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                                if (granted) vm.startTrip() else tripPermLauncher.launch(arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                ))
-                            }
-                        },
-                        label = { Text(if (vm.tripActive) "En route ✓" else "Je suis en route") },
-                    )
                     val info = when {
                         vm.tripActive && vm.offRoute -> "Hors de l'itinéraire choisi"
                         vm.tripActive && vm.currentAlongM == null -> "Recherche GPS…"
@@ -451,7 +436,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         vm.hiddenRuptures > 0 -> "${vm.hiddenRuptures} en rupture de ${vm.fuel.label} masquée${if (vm.hiddenRuptures > 1) "s" else ""}"
                         else -> null
                     }
-                    info?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    info?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) }
                 }
                 TabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Liste") })
