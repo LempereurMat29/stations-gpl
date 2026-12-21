@@ -93,6 +93,9 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     navTarget?.let { t ->
         NavigationDialog(t, vm.stationNames[t.station.id], vm.destination) { navTarget = null }
     }
+    val explorePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { vm.initExplore() }
     val tripPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> if (granted.values.any { it }) vm.startTrip() }
@@ -161,6 +164,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                 selected = false,
                                 onClick = { hideKeyboard(); vm.applyFavorite(f) },
                                 label = { Text("★ " + f.label) },
+                                leadingIcon = {
+                                    Text("⇄", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.clickable { hideKeyboard(); vm.applyFavorite(f, reversed = true) }
+                                            .padding(horizontal = 2.dp))
+                                },
                                 trailingIcon = {
                                     Icon(Icons.Filled.Clear, contentDescription = "Supprimer ce favori",
                                         modifier = Modifier.size(18.dp).clickable { vm.removeFavorite(f) })
@@ -260,24 +268,6 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     contentPadding = PaddingValues(vertical = 14.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations ${vm.fuel.label}") }
-                OutlinedButton(
-                    onClick = {
-                        hideKeyboard()
-                        if (hasLocation()) vm.searchAroundMe() else aroundPermLauncher.launch(arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                        ))
-                    },
-                    enabled = !vm.loading,
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = PaddingValues(vertical = 12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Stations ${vm.fuel.label} autour de moi")
-                }
-
                 vm.status?.let {
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -290,6 +280,25 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 }
             }
 
+            if (vm.routes.isEmpty() && !vm.aroundMe) {
+                // Carte libre : se déplacer puis « Actualiser cette zone ».
+                LaunchedEffect(Unit) {
+                    if (!hasLocation()) explorePermLauncher.launch(arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    )) else vm.initExplore()
+                }
+                val start = vm.exploreStart
+                if (start != null) {
+                    val exploreCheapest = vm.exploreStations.mapNotNull { it.station.price }.minOrNull()
+                    StationMap(
+                        emptyList(), 0, vm.exploreStations, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
+                        0, { navTarget = it },
+                        Modifier.fillMaxWidth().weight(1f),
+                        explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
+                    )
+                }
+            }
             val route = vm.route
             if ((route != null || vm.aroundMe) && !vm.loading) {
                 val results = vm.results

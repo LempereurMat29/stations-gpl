@@ -165,7 +165,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (f == fuel) return
         fuel = f
         fuelPrefs.edit().putString("choix", f.name).apply()
-        if (searchCount == 0 || loading) return
+        if (loading) return
+        if (routes.isEmpty()) { lastBox?.let { exploreArea(it[0], it[1], it[2], it[3]) }; return }
         if (aroundMe) { searchAroundMe(); return }
         viewModelScope.launch {
             loading = true
@@ -332,11 +333,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         favStore.save(favorites)
     }
 
-    fun applyFavorite(f: Favorite) {
-        select(from, f.from)
+    /** Lance un trajet favori ; [reversed] : dans l'autre sens (arrivée -> départ). */
+    fun applyFavorite(f: Favorite, reversed: Boolean = false) {
+        select(from, if (reversed) f.to else f.from)
         if (f.via != null) select(via, f.via) else clearVia()
-        select(to, f.to)
+        select(to, if (reversed) f.from else f.to)
         search()
+    }
+
+    // --- Carte libre (sans itinéraire) ---
+    /** Centre initial de la carte libre (ta position, sinon le centre de la France), et son zoom. */
+    var exploreStart by mutableStateOf<Pair<com.gplroute.app.geo.LatLon, Double>?>(null)
+        private set
+    var exploreStations by mutableStateOf<List<StationOnRoute>>(emptyList())
+        private set
+    private var lastBox: DoubleArray? = null
+
+    fun initExplore() {
+        if (exploreStart != null) return
+        viewModelScope.launch {
+            val pos = runCatching { LocationHelper.current(getApplication()) }.getOrNull()
+            exploreStart = if (pos != null) pos to 13.0 else com.gplroute.app.geo.LatLon(46.6, 2.4) to 6.0
+        }
+    }
+
+    /** Charge les stations du carburant choisi visibles dans la zone (nord, sud, est, ouest). */
+    fun exploreArea(north: Double, south: Double, east: Double, west: Double) {
+        lastBox = doubleArrayOf(north, south, east, west)
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                status = "Chargement des stations ${fuel.label}…"
+                val all = repo.load(fuel).stations
+                lastStations = all
+                val center = com.gplroute.app.geo.LatLon((north + south) / 2, (east + west) / 2)
+                val inBox = withContext(Dispatchers.Default) {
+                    all.filter {
+                        it.rupture == null && it.position.lat in south..north && it.position.lon in west..east
+                    }.map {
+                        val d = IndexedRoute.haversine(center, it.position)
+                        StationOnRoute(it, d, d)
+                    }.sortedBy { it.distanceFromStartM }.take(150)
+                }
+                exploreStations = inBox
+                status = if (inBox.isEmpty()) "Aucune station ${fuel.label} dans cette zone" else null
+                loadNames(inBox)
+            } catch (e: Exception) {
+                status = null
+                error = e.message ?: e.toString()
+            } finally {
+                loading = false
+            }
+        }
     }
 
     fun onTextChanged(field: PlaceField, text: String) {

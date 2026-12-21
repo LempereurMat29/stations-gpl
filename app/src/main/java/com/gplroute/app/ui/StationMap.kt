@@ -49,6 +49,13 @@ import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.util.Locale
 
+/** Carte libre : point de départ et action « Actualiser cette zone » (nord, sud, est, ouest). */
+class ExploreOptions(
+    val center: com.gplroute.app.geo.LatLon,
+    val zoom: Double,
+    val onRefresh: (Double, Double, Double, Double) -> Unit,
+)
+
 /** Fonds de carte proposés. */
 enum class MapStyle(val label: String) { IGN_PLAN("Plan IGN"), IGN_PHOTO("Photos"), OSM("OpenStreetMap") }
 
@@ -86,6 +93,7 @@ fun StationMap(
     fitKey: Int,
     onStationClick: (StationOnRoute) -> Unit,
     modifier: Modifier = Modifier,
+    explore: ExploreOptions? = null,
 ) {
     val ctx = LocalContext.current
     val holder = remember { MapHolder(ctx) }
@@ -104,7 +112,7 @@ fun StationMap(
         AndroidView(
             modifier = Modifier.fillMaxSize().clipToBounds(),
             factory = { holder.map },
-            update = { holder.update(routes, selected, stations, names, style, fitKey, onStationClick) },
+            update = { holder.update(routes, selected, stations, names, style, fitKey, onStationClick, explore) },
         )
         Row(
             Modifier.align(Alignment.TopCenter).padding(8.dp),
@@ -120,6 +128,12 @@ fun StationMap(
                     ),
                 )
             }
+        }
+        if (explore != null) {
+            androidx.compose.material3.Button(
+                onClick = { holder.refresh(explore) },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp),
+            ) { Text("🔄 Actualiser cette zone") }
         }
         if (hasLocationPermission(ctx)) {
             ExtendedFloatingActionButton(
@@ -147,12 +161,19 @@ private class MapHolder(ctx: Context) {
     }
     val myLocation = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
     private var lastFit: Int? = null
+    private var explored = false
+
+    fun refresh(explore: ExploreOptions) {
+        val b = map.boundingBox
+        explore.onRefresh(b.latNorth, b.latSouth, b.lonEast, b.lonWest)
+    }
     private var lastStyle: MapStyle? = null
     private val density = ctx.resources.displayMetrics.density
 
     fun update(
         routes: List<Route>, selected: Int, stations: List<StationOnRoute>, names: Map<String, String>,
         style: MapStyle, fitKey: Int, onStationClick: (StationOnRoute) -> Unit,
+        explore: ExploreOptions? = null,
     ) {
         if (style != lastStyle) {
             map.setTileSource(style.tiles())
@@ -199,6 +220,16 @@ private class MapHolder(ctx: Context) {
         }
         map.invalidate()
 
+        // Carte libre : centrage une seule fois, puis chargement automatique de la zone visible.
+        if (explore != null) {
+            if (!explored) {
+                explored = true
+                map.controller.setZoom(explore.zoom)
+                map.controller.setCenter(GeoPoint(explore.center.lat, explore.center.lon))
+                if (explore.zoom >= 9) map.postDelayed({ refresh(explore) }, 300)
+            }
+            return
+        }
         // Recadrage seulement après une nouvelle recherche (pas à chaque changement de fond).
         if (fitKey != lastFit) {
             lastFit = fitKey
