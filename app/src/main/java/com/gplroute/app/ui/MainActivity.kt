@@ -305,6 +305,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     )) else vm.initExplore()
                 }
                 val start = vm.exploreStart
+                if (start == null) {
+                    // Au démarrage : recherche de la position avant d'afficher la carte.
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(12.dp))
+                            Text("Chargement de la carte…", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 if (start != null) {
                     // Même ordre que pour un trajet : Liste puis Carte (la carte reste affichée au départ).
                     var exploreTab by remember { mutableIntStateOf(1) }
@@ -322,6 +332,21 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             Modifier.fillMaxSize(),
                             explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
                         )
+                        if (vm.loading) {
+                            // Chargement des stations de la zone.
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                tonalElevation = 4.dp, shadowElevation = 4.dp,
+                                modifier = Modifier.align(Alignment.Center),
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Chargement des stations…")
+                                }
+                            }
+                        }
                         if (exploreTab == 0) {
                             val list = if (byPrice) vm.exploreStations.sortedBy { it.station.price ?: Double.MAX_VALUE }
                                 else vm.exploreStations
