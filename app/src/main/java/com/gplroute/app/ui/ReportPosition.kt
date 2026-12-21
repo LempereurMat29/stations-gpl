@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,31 +62,35 @@ fun ReportPositionDialog(s: StationOnRoute, name: String?, onCancel: () -> Unit,
     }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column {
-                Column(Modifier.padding(16.dp)) {
+            Column(Modifier.systemBarsPadding()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text("Corriger la position", style = MaterialTheme.typography.titleLarge)
                     Text("${name ?: "Station"} · ${s.station.address}, ${s.station.city}",
                         style = MaterialTheme.typography.bodyMedium)
-                    Text("Déplace la carte pour placer la croix sur les pompes. Le point rouge est la position officielle.",
+                    Text("Déplace la carte pour placer la croix sur les pompes (point rouge = position officielle). " +
+                        "Correction appliquée tout de suite chez toi, puis proposée sur GitHub pour tous.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     AndroidView(factory = { map }, modifier = Modifier.fillMaxSize().clipToBounds())
                     Text("✛", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Brand.Orange,
                         modifier = Modifier.align(Alignment.Center))
-                }
-                Text(
-                    "La correction s'applique tout de suite sur ton téléphone. Elle est ensuite proposée sur GitHub " +
-                        "(compte GitHub nécessaire) pour être validée pour tous.",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Annuler") }
-                    Button(onClick = {
-                        val c = map.mapCenter
-                        onConfirm(LatLon(c.latitude, c.longitude))
-                    }, modifier = Modifier.weight(1f)) { Text("Signaler ici") }
+                    // Boutons posés sur la carte, toujours visibles.
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onCancel,
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Annuler") }
+                        Button(onClick = {
+                            val c = map.mapCenter
+                            onConfirm(LatLon(c.latitude, c.longitude))
+                        }, modifier = Modifier.weight(1f)) { Text("Signaler ici") }
+                    }
                 }
             }
         }
