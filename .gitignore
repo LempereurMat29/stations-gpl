@@ -6,3 +6,4 @@ local.properties
 .DS_Store
 app/signing.keystore
 app/src/main/assets/logos/
+app/src/main/assets/stations-brands.json

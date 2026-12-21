@@ -562,7 +562,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Cherche les noms des stations trouvées qui n'en ont pas encore (par paquets de 40). */
+    private val brandsSource = com.gplroute.app.data.StationBrands(app)
+    private var brands: Map<String, com.gplroute.app.data.StationBrands.Brand>? = null
+
     private suspend fun loadNames(list: List<StationOnRoute>) {
+        // 1) Enseignes calculées chaque semaine (OpenStreetMap rapproché du flux officiel).
+        val b = brands ?: brandsSource.load().also { brands = it }
+        val known = list.map { it.station.id }.distinct().filter { it !in stationNames }.mapNotNull { id -> b[id]?.let { id to it } }
+        if (known.isNotEmpty()) {
+            stationNames = stationNames + known.associate { (id, br) -> id to br.name }
+            val q = known.mapNotNull { (id, br) -> (br.wikidata ?: logos.qidForName(br.name))?.let { id to it } }.toMap()
+            stationBrands = stationBrands + q
+            q.values.distinct().filter { logosTried.add(it) }.forEach { id ->
+                logos.load(id)?.let { brandLogos = brandLogos + (id to it.asImageBitmap()) }
+            }
+            namesTried += known.map { it.first }
+        }
+        // 2) Les autres : recherche directe dans OpenStreetMap.
         val todo = list.map { it.station }.distinctBy { it.id }
             .filter { it.id !in namesTried }
         todo.chunked(40).forEach { chunk ->
