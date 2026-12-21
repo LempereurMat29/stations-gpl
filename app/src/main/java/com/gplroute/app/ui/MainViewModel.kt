@@ -42,6 +42,17 @@ enum class SortMode { ROUTE_ORDER, PRICE }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = StationRepository(app)
+
+    /** Nouvelle version disponible sur GitHub (vérifiée au démarrage), ou null. */
+    var update by mutableStateOf<com.gplroute.app.data.UpdateInfo?>(null)
+        private set
+    fun dismissUpdate() { update = null }
+
+    init {
+        viewModelScope.launch {
+            update = com.gplroute.app.data.UpdateChecker.check(com.gplroute.app.BuildConfig.VERSION_CODE)
+        }
+    }
     private val favStore = FavoritesStore(app)
 
     // --- Autonomie (réglages gardés dans les préférences) ---

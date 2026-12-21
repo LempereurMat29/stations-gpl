@@ -24,11 +24,13 @@ jobs:
         run: ./gradlew --no-daemon assembleRelease
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk StationsGPL.apk
-      - name: Publish release "latest"
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Dernière version (build ${{ github.run_number }})
+          # Une release par build (v1.0.N, N = numéro de build = versionCode) :
+          # l'appli compare N à sa propre version pour proposer la mise à jour.
+          tag_name: v1.0.${{ github.run_number }}
+          name: Version 1.0.${{ github.run_number }}
           body: APK construit depuis ${{ github.sha }}. Ouvre StationsGPL.apk sur ton téléphone pour l'installer.
           files: StationsGPL.apk
           make_latest: true

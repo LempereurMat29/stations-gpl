@@ -118,6 +118,22 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            vm.update?.let { up ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("🆕 Version ${up.version} disponible", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(up.downloadUrl))) }
+                        }) { Text("Télécharger") }
+                        TextButton(onClick = vm::dismissUpdate) { Text("Plus tard") }
+                    }
+                }
+            }
             if (!formExpanded && vm.searchCount > 0 && !vm.loading) {
                 // Résumé compact de la recherche.
                 Surface(

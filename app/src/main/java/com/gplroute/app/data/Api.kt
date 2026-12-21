@@ -93,7 +93,7 @@ object Api {
         }
     }
 
-    private fun get(url: String): String {
+    internal fun get(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000

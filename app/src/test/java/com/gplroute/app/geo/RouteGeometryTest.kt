@@ -172,3 +172,10 @@ class HolidaysTest {
         assertNull(h.at(d(2026, 9, 15)))
     }
 }
+
+class UpdateCheckerTest {
+    @Test fun parsesBuildNumber() {
+        assertEquals(21, com.gplroute.app.data.UpdateChecker.buildNumber("v1.0.21"))
+        assertNull(com.gplroute.app.data.UpdateChecker.buildNumber("latest"))
+    }
+}
