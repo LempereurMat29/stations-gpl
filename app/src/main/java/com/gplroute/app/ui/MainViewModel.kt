@@ -569,8 +569,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             namesTried += chunk.map { it.id }
             runCatching { Api.stationNames(chunk) }.onSuccess { found ->
                 stationNames = stationNames + found.mapValues { it.value.name }
-                stationBrands = stationBrands + found.mapNotNull { (id, o) -> o.brandWikidata?.let { id to it } }
-                found.values.mapNotNull { it.brandWikidata }.distinct().filter { logosTried.add(it) }.forEach { q ->
+                val brands = found.mapNotNull { (id, o) -> (o.brandWikidata ?: logos.qidForName(o.name))?.let { id to it } }.toMap()
+                stationBrands = stationBrands + brands
+                brands.values.distinct().filter { logosTried.add(it) }.forEach { q ->
                     logos.load(q)?.let { brandLogos = brandLogos + (q to it.asImageBitmap()) }
                 }
             }

@@ -32,6 +32,9 @@ jobs:
             -out app/signing.keystore -pass env:SIGNING_PASSWORD
       - name: Tests
         run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Download brand logos
+        continue-on-error: true
+        run: python3 .github/scripts/fetch_logos.py
       - name: Build APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}

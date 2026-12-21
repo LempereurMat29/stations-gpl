@@ -5,3 +5,4 @@ local.properties
 *.iml
 .DS_Store
 app/signing.keystore
+app/src/main/assets/logos/

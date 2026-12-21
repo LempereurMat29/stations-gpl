@@ -16,10 +16,30 @@ import java.net.URLEncoder
  * -> image « logo » (P154) sur Wikimedia Commons, réduite en PNG et gardée en cache.
  */
 class BrandLogos(context: Context) {
+    private val assets = context.assets
     private val dir = File(context.cacheDir, "logos").apply { mkdirs() }
-    private val prefs = context.getSharedPreferences("brand_logos", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("brand_logos_v2", Context.MODE_PRIVATE)
+
+    /** Nom d'enseigne (en minuscules) -> identifiant Wikidata, d'après l'index des enseignes livré avec l'appli. */
+    private val byName: Map<String, String> by lazy {
+        runCatching {
+            val o = JSONObject(assets.open("brands.json").bufferedReader().readText()).getJSONObject("names")
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Identifiant Wikidata d'une enseigne d'après son nom (« Intermarché Pleyben » -> Intermarché). */
+    fun qidForName(name: String?): String? {
+        val n = name?.lowercase()?.trim() ?: return null
+        byName[n]?.let { return it }
+        return byName.entries.filter { (k, _) -> k.length >= 3 && (n.startsWith("$k ") || n.startsWith(k)) }
+            .maxByOrNull { it.key.length }?.value
+    }
 
     suspend fun load(qid: String): Bitmap? = withContext(Dispatchers.IO) {
+        // Logo livré avec l'appli (téléchargé au moment du build).
+        runCatching { assets.open("logos/$qid.png").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            ?.let { return@withContext it }
         val file = File(dir, "$qid.png")
         if (file.exists()) return@withContext BitmapFactory.decodeFile(file.path)
         // Enseigne sans logo connue : on ne redemande pas avant 30 jours.
@@ -28,7 +48,7 @@ class BrandLogos(context: Context) {
         runCatching {
             val name = logoFile(qid) ?: error("pas de logo")
             val url = "https://commons.wikimedia.org/wiki/Special:FilePath/" +
-                URLEncoder.encode(name.replace(' ', '_'), "UTF-8").replace("+", "%20") + "?width=128"
+                URLEncoder.encode(name.replace(' ', '_'), "UTF-8").replace("+", "%20") + "?width=120"
             val bytes = fetch(url)
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("image illisible")
             file.writeBytes(bytes)
