@@ -102,5 +102,7 @@ for sid, lat, lon in official:
 print(f"enseignes trouvées : {len(out)} sur {len(official)} stations")
 if len(out) < len(official) * 0.5:
     sys.exit("trop peu de correspondances, fichier non mis à jour")
+import os
+os.makedirs("data", exist_ok=True)
 json.dump({"updated": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "stations": dict(sorted(out.items()))},
           open("data/stations-brands.json", "w"), ensure_ascii=False, separators=(",", ":"))
