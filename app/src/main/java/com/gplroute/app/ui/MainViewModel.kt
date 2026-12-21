@@ -221,6 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Nom / enseigne des stations (id -> nom), complété au fur et à mesure via OpenStreetMap. */
     var stationNames by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
     /** Identifiant Wikidata de l'enseigne de chaque station, et logos déjà chargés. */
     private var stationBrands = mapOf<String, String>()
     var brandLogos by mutableStateOf<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
@@ -229,7 +230,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val logosTried = mutableSetOf<String>()
 
     fun logoFor(stationId: String) = stationBrands[stationId]?.let { brandLogos[it] }
-        private set
     private val namesTried = mutableSetOf<String>()
 
     var radiusKm by mutableStateOf(5f)
