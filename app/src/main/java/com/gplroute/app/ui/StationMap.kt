@@ -71,6 +71,8 @@ private class IgnTileSource(name: String, private val layer: String, private val
 private val IGN_PLAN: ITileSource = IgnTileSource("IGNPlanV2", "GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png", ".png")
 private val IGN_PHOTO: ITileSource = IgnTileSource("IGNOrtho", "ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg", ".jpg")
 
+internal fun MapStyle.tilesForReport(): ITileSource = tiles()
+
 private fun MapStyle.tiles(): ITileSource = when (this) {
     MapStyle.IGN_PLAN -> IGN_PLAN
     MapStyle.IGN_PHOTO -> IGN_PHOTO

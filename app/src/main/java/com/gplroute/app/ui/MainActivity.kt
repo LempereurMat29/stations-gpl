@@ -88,10 +88,18 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     placeToSave?.let { p ->
         SavePlaceDialog(p, onSave = { name -> vm.savePlace(name, p); placeToSave = null }) { placeToSave = null }
     }
+    vm.reporting?.let { r ->
+        ReportPositionDialog(r, vm.stationNames[r.station.id], onCancel = vm::cancelReport) { p ->
+            vm.reportPosition(p)?.let { url ->
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            }
+        }
+    }
     // Station choisie pour la navigation (ouvre le choix Google Maps / Waze / autre).
     var navTarget by remember { mutableStateOf<StationOnRoute?>(null) }
     navTarget?.let { t ->
-        NavigationDialog(t, vm.stationNames[t.station.id], vm.destination) { navTarget = null }
+        NavigationDialog(t, vm.stationNames[t.station.id], vm.destination,
+            onReport = { navTarget = null; vm.startReport(t) }) { navTarget = null }
     }
     val explorePermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -755,7 +763,9 @@ private fun SavePlaceDialog(place: Place, onSave: (String) -> Unit, onDismiss: (
 }
 
 @Composable
-private fun NavigationDialog(t: StationOnRoute, name: String?, destination: Place?, onDismiss: () -> Unit) {
+private fun NavigationDialog(
+    t: StationOnRoute, name: String?, destination: Place?, onReport: () -> Unit, onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val p = t.station.position
     val title = name ?: t.station.address
@@ -791,6 +801,8 @@ private fun NavigationDialog(t: StationOnRoute, name: String?, destination: Plac
                 TextButton(onClick = {
                     open("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(title)})", chooser = true)
                 }) { Text("Autre application…") }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                TextButton(onClick = onReport) { Text("📍 Position incorrecte ? La corriger") }
             }
         },
         confirmButton = {},

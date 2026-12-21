@@ -1,0 +1,37 @@
+name: Valider une correction de position
+
+# Ajouter l'étiquette « position-validee » à une issue de signalement
+# ajoute la correction au fichier corrections/positions.json et ferme l'issue.
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  apply:
+    if: github.event.label.name == 'position-validee'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mettre à jour le fichier de corrections
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/apply_position.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add corrections/positions.json
+          git diff --cached --quiet || git commit -m "Correction de position (issue #${{ github.event.issue.number }})"
+          git push
+      - name: Fermer l'issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} \
+            --body "Correction ajoutée : elle sera visible dans l'appli au prochain démarrage (au plus tard sous 24 h)."
+          gh issue close ${{ github.event.issue.number }} --repo ${{ github.repository }}

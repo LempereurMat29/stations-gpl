@@ -14,7 +14,14 @@ class StationRepository(private val context: Context) {
 
     private fun cacheFile(fuel: Fuel) = File(context.filesDir, "stations_${fuel.key}_v4.json")
 
+    /** Stations du carburant, positions corrigées si besoin (voir [PositionCorrections]). */
     suspend fun load(fuel: Fuel): Result {
+        PositionCorrections.ensureLoaded(context)
+        val r = loadRaw(fuel)
+        return r.copy(stations = r.stations.map(PositionCorrections::apply))
+    }
+
+    private suspend fun loadRaw(fuel: Fuel): Result {
         val cacheFile = cacheFile(fuel)
         if (cacheFile.exists() && System.currentTimeMillis() - cacheFile.lastModified() < maxAgeMs) {
             runCatching { Api.parseStations(cacheFile.readText(), fuel) }.getOrNull()?.let {

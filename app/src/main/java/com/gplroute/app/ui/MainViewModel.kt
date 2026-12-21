@@ -132,6 +132,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun seenDate(st: com.gplroute.app.data.Station): String? =
         seenPrices[st.id]?.takeIf { (p, _) -> st.price != null && kotlin.math.abs(p - st.price) < 0.0005 }?.second
 
+    // --- Signalement de position ---
+    /** Station dont on corrige la position (ouvre l'écran de choix), ou null. */
+    var reporting by mutableStateOf<StationOnRoute?>(null)
+        private set
+    fun startReport(s: StationOnRoute) { reporting = s }
+    fun cancelReport() { reporting = null }
+
+    /** Applique la correction tout de suite ici, et renvoie le lien de l'issue GitHub à ouvrir. */
+    fun reportPosition(p: com.gplroute.app.geo.LatLon): String? {
+        val s = reporting ?: return null
+        reporting = null
+        com.gplroute.app.data.PositionCorrections.saveLocal(getApplication(), s.station.id, p)
+        fun fix(list: List<StationOnRoute>) = list.map {
+            if (it.station.id == s.station.id) it.copy(station = it.station.copy(position = p)) else it
+        }
+        lastStations = lastStations.map { if (it.id == s.station.id) it.copy(position = p) else it }
+        exploreStations = fix(exploreStations)
+        foundPerRoute = foundPerRoute.map(::fix)
+        refilter() // recalcule les distances au trajet avec la nouvelle position
+        return com.gplroute.app.data.PositionCorrections.issueUrl(s.station, stationNames[s.station.id], p)
+    }
+
     /** Trajets favoris. */
     var favorites by mutableStateOf(favStore.load())
         private set
