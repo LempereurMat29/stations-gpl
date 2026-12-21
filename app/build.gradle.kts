@@ -16,24 +16,30 @@ android {
         versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
 
-    // Clé de signature fixe (dépôt privé, usage perso) : permet d'installer
-    // chaque nouvelle version par-dessus l'ancienne sans désinstaller.
+    // Clé de signature : app/signing.keystore, déchiffré par le build GitHub à partir de
+    // app/signing.keystore.enc avec le secret SIGNING_PASSWORD (jamais en clair dans le dépôt).
+    // Sans ce fichier (build local), on signe avec la clé de debug d'Android Studio.
+    val signingFile = file("signing.keystore")
+    val signingPassword = System.getenv("SIGNING_PASSWORD")
+    val canSign = signingFile.exists() && !signingPassword.isNullOrEmpty()
     signingConfigs {
-        create("perso") {
-            storeFile = file("perso.keystore")
-            storePassword = "stationsgpl"
-            keyAlias = "stationsgpl"
-            keyPassword = "stationsgpl"
+        if (canSign) {
+            create("perso") {
+                storeFile = signingFile
+                storePassword = signingPassword
+                keyAlias = "stationsgpl"
+                keyPassword = signingPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("perso")
+            if (canSign) signingConfig = signingConfigs.getByName("perso")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("perso")
+            signingConfig = if (canSign) signingConfigs.getByName("perso") else signingConfigs.getByName("debug")
         }
     }
 
