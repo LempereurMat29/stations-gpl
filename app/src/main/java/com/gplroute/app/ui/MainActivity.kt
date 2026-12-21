@@ -294,9 +294,11 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) { Text(if (vm.loading) "Recherche…" else "Chercher les stations ${vm.fuel.label}") }
                 vm.status?.let {
-                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp)); Text(it)
+                    Surface(Modifier.padding(top = 8.dp), shape = MaterialTheme.shapes.large, shadowElevation = 2.dp, color = androidx.compose.ui.graphics.Color.White, contentColor = androidx.compose.ui.graphics.Color(0xFF1A1A1A)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp)); Text(it)
+                        }
                     }
                 }
                 vm.error?.let {
@@ -317,10 +319,12 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 if (start == null) {
                     // Au démarrage : recherche de la position avant d'afficher la carte.
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(12.dp))
-                            Text("Chargement de la carte…", style = MaterialTheme.typography.bodyMedium)
+                        Surface(shape = MaterialTheme.shapes.large, shadowElevation = 4.dp, color = androidx.compose.ui.graphics.Color.White, contentColor = androidx.compose.ui.graphics.Color(0xFF1A1A1A)) {
+                            Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(12.dp))
+                                Text("Chargement de la carte…", style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
@@ -345,7 +349,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                             // Chargement des stations de la zone.
                             Surface(
                                 shape = MaterialTheme.shapes.large,
-                                tonalElevation = 4.dp, shadowElevation = 4.dp,
+                                shadowElevation = 4.dp, color = androidx.compose.ui.graphics.Color.White, contentColor = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
                                 modifier = Modifier.align(Alignment.Center),
                             ) {
                                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
