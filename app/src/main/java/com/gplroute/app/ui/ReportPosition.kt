@@ -75,8 +75,6 @@ fun ReportPositionDialog(s: StationOnRoute, name: String?, onCancel: () -> Unit,
         topBar = {
             TopAppBar(
                 title = { Text("Corriger la position") },
-                navigationIcon = { TextButton(onClick = onCancel) { Text("Annuler") } },
-                actions = { Button(onClick = ::confirm, modifier = Modifier.padding(end = 8.dp)) { Text("Signaler ici") } },
             )
         },
         bottomBar = {
