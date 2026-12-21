@@ -94,6 +94,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             }
         }
+        return
     }
     // Station choisie pour la navigation (ouvre le choix Google Maps / Waze / autre).
     var navTarget by remember { mutableStateOf<StationOnRoute?>(null) }

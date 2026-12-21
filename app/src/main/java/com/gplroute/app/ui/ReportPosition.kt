@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,6 +40,7 @@ import org.osmdroid.views.overlay.Marker
  * Plein écran pour corriger la position d'une station : vue aérienne centrée sur la position officielle,
  * on déplace la carte pour placer le viseur sur les pompes, puis « Signaler ici ».
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ReportPositionDialog(s: StationOnRoute, name: String?, onCancel: () -> Unit, onConfirm: (LatLon) -> Unit) {
     val ctx = LocalContext.current
@@ -60,38 +65,44 @@ fun ReportPositionDialog(s: StationOnRoute, name: String?, onCancel: () -> Unit,
         map.onResume()
         onDispose { map.onPause(); map.onDetach() }
     }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text("Corriger la position", style = MaterialTheme.typography.titleLarge)
-                    Text("${name ?: "Station"} · ${s.station.address}, ${s.station.city}",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text("Déplace la carte pour placer la croix sur les pompes (point rouge = position officielle). " +
-                        "Correction appliquée tout de suite chez toi, puis proposée sur GitHub pour tous.",
-                        style = MaterialTheme.typography.bodySmall)
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    fun confirm() {
+        val c = map.mapCenter
+        onConfirm(LatLon(c.latitude, c.longitude))
+    }
+    // Écran complet (pas une fenêtre de dialogue) : la Scaffold gère les barres système.
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Corriger la position") },
+                navigationIcon = { TextButton(onClick = onCancel) { Text("Annuler") } },
+                actions = { Button(onClick = ::confirm, modifier = Modifier.padding(end = 8.dp)) { Text("Signaler ici") } },
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Annuler") }
+                    Button(onClick = ::confirm, modifier = Modifier.weight(1f)) { Text("Signaler ici") }
                 }
-                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    AndroidView(factory = { map }, modifier = Modifier.fillMaxSize().clipToBounds())
-                    Text("✛", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Brand.Orange,
-                        modifier = Modifier.align(Alignment.Center))
-                    // Boutons posés sur la carte, toujours visibles.
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onCancel,
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Annuler") }
-                        Button(onClick = {
-                            val c = map.mapCenter
-                            onConfirm(LatLon(c.latitude, c.longitude))
-                        }, modifier = Modifier.weight(1f)) { Text("Signaler ici") }
-                    }
-                }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("${name ?: "Station"} · ${s.station.address}, ${s.station.city}",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("Déplace la carte pour placer la croix sur les pompes (point rouge = position officielle). " +
+                    "Correction appliquée tout de suite chez toi, puis proposée sur GitHub pour tous.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+                AndroidView(factory = { map }, modifier = Modifier.fillMaxSize().clipToBounds())
+                Text("✛", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Brand.Orange,
+                    modifier = Modifier.align(Alignment.Center))
             }
         }
     }
