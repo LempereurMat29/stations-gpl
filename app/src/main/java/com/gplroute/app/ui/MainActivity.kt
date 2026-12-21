@@ -22,6 +22,10 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.gplroute.app.data.PriceTier
+import com.gplroute.app.data.PriceTiers
+import com.gplroute.app.data.BrandStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +102,17 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     }
     // Station choisie pour la navigation (ouvre le choix Google Maps / Waze / autre).
     var navTarget by remember { mutableStateOf<StationOnRoute?>(null) }
+    var preview by remember { mutableStateOf<Pair<StationOnRoute, PriceTier?>?>(null) }
+    preview?.let { (t, tier) ->
+        ModalBottomSheet(onDismissRequest = { preview = null }) {
+            StationPreview(
+                t, vm.stationNames[t.station.id], tier, vm.passageTime(t), vm.seenDate(t.station),
+                onGo = { preview = null; navTarget = t },
+                onConfirm = { vm.confirmPrice(t.station) },
+                onReport = { preview = null; vm.startReport(t) },
+            )
+        }
+    }
     navTarget?.let { t ->
         NavigationDialog(t, vm.stationNames[t.station.id], vm.destination,
             onReport = { navTarget = null; vm.startReport(t) }) { navTarget = null }
@@ -341,7 +356,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         StationMap(
                             emptyList(), 0, vm.exploreStations, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
-                            0, { navTarget = it },
+                            0, { preview = it to tierOf(vm.exploreStations, it) },
                             Modifier.fillMaxSize(),
                             explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
                         )
@@ -385,6 +400,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                                         StationRow(s, vm.stationNames[s.station.id], null, vm.passageTime(s), true, null, null,
                                             cheapest != null && s.station.price == cheapest,
                                             vm.seenDate(s.station), { vm.confirmPrice(s.station) },
+                                            tier = tierOf(list, s),
                                             aroundWhat = if (vm.exploreFromMe) "de toi" else "du centre de la zone") { navTarget = s }
                                     }
                                 }
@@ -480,13 +496,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         items(results, key = { it.station.id + it.distanceFromStartM }) { s ->
                             StationRow(s, vm.stationNames[s.station.id], vm.remainingM(s), vm.passageTime(s), vm.aroundMe, plan, fs,
                                 cheapest != null && s.station.price == cheapest,
-                                vm.seenDate(s.station), { vm.confirmPrice(s.station) }) { navTarget = s }
+                                vm.seenDate(s.station), { vm.confirmPrice(s.station) }, tier = tierOf(results, s)) { navTarget = s }
                         }
                     }
                 } else {
                     key(mapPermTick) {
                     StationMap(vm.routes, vm.selectedRoute, results, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
-                        vm.searchCount, { navTarget = it },
+                        vm.searchCount, { preview = it to tierOf(results, it) },
                         Modifier.fillMaxWidth().weight(1f))
                     }
                 }
@@ -579,6 +595,7 @@ private fun StationRow(
     isCheapest: Boolean,
     seenDate: String?,
     onConfirm: () -> Unit,
+    tier: PriceTier? = null,
     aroundWhat: String = "de toi",
     onNavigate: () -> Unit,
 ) {
@@ -590,12 +607,14 @@ private fun StationRow(
     val stop = plan != null && plan.stops.any { it.station.id == st.id }
     ElevatedCard(
         onClick = onNavigate,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandLogo(name, st.city)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val where = when {
                         around -> "à ${formatKm(s.distanceFromStartM)} $aroundWhat"
@@ -621,11 +640,11 @@ private fun StationRow(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                PricePill(st.price, stale, isCheapest)
+                PricePill(st.price, stale, tier)
             }
             // Badges d'état
             Row(
-                Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (stop) StatusBadge("⛽ Plein conseillé", Brand.Orange, Color.White)
@@ -685,18 +704,112 @@ private fun StationRow(
 }
 
 @Composable
-private fun PricePill(price: Double?, stale: Boolean, cheapest: Boolean) {
-    val bg = when {
-        stale || price == null -> MaterialTheme.colorScheme.surfaceVariant
-        cheapest -> Brand.Orange
-        else -> MaterialTheme.colorScheme.primary
+private fun PricePill(price: Double?, stale: Boolean, tier: PriceTier?) {
+    val (bg, fg) = when {
+        stale || price == null -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        tier == PriceTier.MEDIUM -> PriceOrange to Color(0xFF1A1206)
+        tier == PriceTier.EXPENSIVE -> PriceRed to Color.White
+        else -> PriceGreen to Color.White
     }
-    val fg = if (stale || price == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
-    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.small) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(price?.let { "%.3f".format(Locale.FRANCE, it) } ?: "?", style = MaterialTheme.typography.titleLarge)
-            Text("€/L", style = MaterialTheme.typography.labelSmall)
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(price?.let { "%.3f".format(Locale.FRANCE, it) } ?: "?",
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+            Text("€ / L", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+private val PriceGreen = Color(0xFF138A4A)
+private val PriceOrange = Color(0xFFF08A00)
+private val PriceRed = Color(0xFFC62828)
+
+/** Niveau de prix d'une station parmi celles affichées (null : prix ancien ou inconnu). */
+private fun tierOf(list: List<StationOnRoute>, s: StationOnRoute): PriceTier? {
+    fun fresh(st: com.gplroute.app.data.Station) =
+        PriceAge.status(st.priceUpdated, st.lastActivity) != com.gplroute.app.data.PriceStatus.STALE
+    if (!fresh(s.station)) return null
+    val price = s.station.price ?: return null
+    return PriceTiers.of(list.map { it.station }.filter { fresh(it) }.mapNotNull { it.price }).tier(price)
+}
+
+/** Pastille aux initiales et à la couleur de l'enseigne. */
+@Composable
+private fun BrandLogo(name: String?, city: String) {
+    val c = BrandStyle.color(name)?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(44.dp).background(c, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(BrandStyle.initials(name, city), color = Color.White, fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Aperçu d'une station, affiché en bas de l'écran quand on la touche sur la carte. */
+@Composable
+private fun StationPreview(
+    t: StationOnRoute, name: String?, tier: PriceTier?, passage: java.time.LocalDateTime, seenDate: String?,
+    onGo: () -> Unit, onConfirm: () -> Unit, onReport: () -> Unit,
+) {
+    val st = t.station
+    val priceStatus = PriceAge.status(st.priceUpdated, st.lastActivity)
+    val hhmm = passage.format(DateTimeFormatter.ofPattern("HH'h'mm"))
+    val open = if (st.automate24) null else st.hours?.isOpenAt(passage)
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BrandLogo(name, st.city)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name ?: st.address, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${if (name != null) st.address + ", " else ""}${st.city} · à ${formatKm(t.distanceToRouteM)} du trajet",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            PricePill(st.price, priceStatus == com.gplroute.app.data.PriceStatus.STALE, tier)
+        }
+        Row(
+            Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                st.automate24 -> StatusBadge("Ouvert · 24h/24", Brand.OpenGreen.copy(alpha = 0.14f), Brand.OpenGreen)
+                open == true -> StatusBadge("Ouvert à $hhmm", Brand.OpenGreen.copy(alpha = 0.14f), Brand.OpenGreen)
+                open == false -> StatusBadge("Fermé à $hhmm", MaterialTheme.colorScheme.errorContainer,
+                    MaterialTheme.colorScheme.onErrorContainer)
+                else -> StatusBadge("Horaires inconnus", MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            st.priceUpdated?.let {
+                StatusBadge(
+                    when (priceStatus) {
+                        com.gplroute.app.data.PriceStatus.FRESH -> "Prix du " + formatDay(it)
+                        com.gplroute.app.data.PriceStatus.UNCHANGED -> "Inchangé depuis le " + formatDay(it)
+                        com.gplroute.app.data.PriceStatus.STALE -> "Prix ancien : " + formatDay(it)
+                    },
+                    MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            seenDate?.let { StatusBadge("✓ Vu par toi le " + formatDay(it), Brand.OpenGreen.copy(alpha = 0.14f), Brand.OpenGreen) }
+        }
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onGo,
+                modifier = Modifier.weight(1f).height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PriceOrange, contentColor = Color(0xFF1A1206)),
+            ) { Text("Y aller", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+            if (st.price != null) {
+                OutlinedButton(
+                    onClick = onConfirm,
+                    modifier = Modifier.height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) { Text(if (seenDate != null) "Revu aujourd'hui" else "J'ai vu ce prix") }
+            }
+        }
+        TextButton(onClick = onReport, modifier = Modifier.padding(top = 4.dp)) { Text("📍 Position incorrecte ? La corriger") }
     }
 }
 

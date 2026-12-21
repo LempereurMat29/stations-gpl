@@ -179,3 +179,27 @@ class UpdateCheckerTest {
         assertNull(com.gplroute.app.data.UpdateChecker.buildNumber("latest"))
     }
 }
+
+class PriceTiersTest {
+    @org.junit.Test
+    fun threeTiers() {
+        val t = com.gplroute.app.data.PriceTiers.of(listOf(0.99, 1.01, 1.03, 1.05, 1.09, 1.14))
+        org.junit.Assert.assertEquals(com.gplroute.app.data.PriceTier.CHEAP, t.tier(0.99))
+        org.junit.Assert.assertEquals(com.gplroute.app.data.PriceTier.CHEAP, t.tier(1.01))
+        org.junit.Assert.assertEquals(com.gplroute.app.data.PriceTier.MEDIUM, t.tier(1.05))
+        org.junit.Assert.assertEquals(com.gplroute.app.data.PriceTier.EXPENSIVE, t.tier(1.14))
+    }
+
+    @org.junit.Test
+    fun samePricesAreCheap() {
+        val t = com.gplroute.app.data.PriceTiers.of(listOf(1.0, 1.0, 1.0))
+        org.junit.Assert.assertEquals(com.gplroute.app.data.PriceTier.CHEAP, t.tier(1.0))
+    }
+
+    @org.junit.Test
+    fun brandInitials() {
+        org.junit.Assert.assertEquals("TE", com.gplroute.app.data.BrandStyle.initials("TotalEnergies Express", ""))
+        org.junit.Assert.assertEquals("LE", com.gplroute.app.data.BrandStyle.initials("E.Leclerc", ""))
+        org.junit.Assert.assertEquals(0xFFC8102E, com.gplroute.app.data.BrandStyle.color("Intermarché Pleyben"))
+    }
+}

@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -137,6 +140,7 @@ fun StationMap(
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp),
             ) { Text("🔄 Actualiser cette zone") }
         }
+        if (stations.isNotEmpty()) PriceLegend(Modifier.align(Alignment.BottomStart).padding(12.dp))
         if (hasLocationPermission(ctx)) {
             ExtendedFloatingActionButton(
                 onClick = {
@@ -200,7 +204,9 @@ private class MapHolder(ctx: Context) {
             })
         }
 
-        val cheapest = stations.mapNotNull { it.station.price }.minOrNull()
+        fun isStale(st: com.gplroute.app.data.Station) =
+            com.gplroute.app.data.PriceAge.status(st.priceUpdated, st.lastActivity) == com.gplroute.app.data.PriceStatus.STALE
+        val tiers = com.gplroute.app.data.PriceTiers.of(stations.map { it.station }.filter { !isStale(it) }.mapNotNull { it.price })
         stations.forEach { s ->
             val st = s.station
             val name = names[st.id]
@@ -208,8 +214,8 @@ private class MapHolder(ctx: Context) {
             map.overlays.add(Marker(map).apply {
                 position = GeoPoint(st.position.lat, st.position.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                val stale = com.gplroute.app.data.PriceAge.status(st.priceUpdated, st.lastActivity) == com.gplroute.app.data.PriceStatus.STALE
-                icon = labelIcon(name ?: st.city, price, st.price != null && st.price == cheapest && !stale, stale)
+                val stale = isStale(st)
+                icon = labelIcon(name ?: st.city, price, if (stale) null else st.price?.let { tiers.tier(it) })
                 title = "${name ?: "Station"} : $price"
                 setOnMarkerClickListener { _, _ -> onStationClick(s); true }
                 snippet = "${st.address}, ${st.postalCode} ${st.city}<br>km %.0f du trajet".format(s.distanceFromStartM / 1000)
@@ -244,13 +250,14 @@ private class MapHolder(ctx: Context) {
         }
     }
 
-    /** Étiquette verte (orange pour la moins chère) avec le nom et le prix. */
-    private fun labelIcon(name: String, price: String, cheapest: Boolean, stale: Boolean): BitmapDrawable {
+    /** Étiquette avec le nom et le prix, colorée selon le niveau de prix (gris : prix ancien ou inconnu). */
+    private fun labelIcon(name: String, price: String, tier: com.gplroute.app.data.PriceTier?): BitmapDrawable {
         val d = density
         val title = if (name.length > 18) name.take(17) + "…" else name
-        val pName = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11 * d }
+        val textColor = if (tier == com.gplroute.app.data.PriceTier.MEDIUM) Color.rgb(26, 18, 6) else Color.WHITE
+        val pName = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textColor; textSize = 11 * d }
         val pPrice = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 14 * d; typeface = Typeface.DEFAULT_BOLD
+            color = textColor; textSize = 15 * d; typeface = Typeface.DEFAULT_BOLD
         }
         val pad = 6 * d
         val arrow = 7 * d
@@ -259,18 +266,19 @@ private class MapHolder(ctx: Context) {
         val bmp = Bitmap.createBitmap(w.toInt() + 1, (h + arrow).toInt() + 1, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = when {
-                stale -> Color.rgb(140, 140, 140)       // prix de plus de 7 jours
-                cheapest -> Color.rgb(240, 138, 0)
-                else -> Color.rgb(19, 138, 74)
+            color = when (tier) {
+                com.gplroute.app.data.PriceTier.CHEAP -> Color.rgb(19, 138, 74)
+                com.gplroute.app.data.PriceTier.MEDIUM -> Color.rgb(240, 138, 0)
+                com.gplroute.app.data.PriceTier.EXPENSIVE -> Color.rgb(198, 40, 40)
+                null -> Color.rgb(130, 130, 130)
             }
         }
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.5f * d
         }
         val rect = RectF(d, d, w - d, h)
-        c.drawRoundRect(rect, 6 * d, 6 * d, bg)
-        c.drawRoundRect(rect, 6 * d, 6 * d, border)
+        c.drawRoundRect(rect, 9 * d, 9 * d, bg)
+        c.drawRoundRect(rect, 9 * d, 9 * d, border)
         val path = Path().apply {
             moveTo(w / 2 - arrow, h - d); lineTo(w / 2, h + arrow); lineTo(w / 2 + arrow, h - d); close()
         }
@@ -278,5 +286,34 @@ private class MapHolder(ctx: Context) {
         c.drawText(title, (w - pName.measureText(title)) / 2, pad + pName.textSize - 2 * d, pName)
         c.drawText(price, (w - pPrice.measureText(price)) / 2, pad + pName.textSize + pPrice.textSize, pPrice)
         return BitmapDrawable(map.resources, bmp)
+    }
+}
+
+/** Légende des couleurs de prix sur la carte. */
+@Composable
+private fun PriceLegend(modifier: Modifier) {
+    androidx.compose.material3.Surface(
+        modifier = modifier,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            listOf(
+                androidx.compose.ui.graphics.Color(0xFF138A4A) to "Moins cher",
+                androidx.compose.ui.graphics.Color(0xFFF08A00) to "Moyen",
+                androidx.compose.ui.graphics.Color(0xFFC62828) to "Plus cher",
+            ).forEachIndexed { i, (c, t) ->
+                if (i > 0) androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(10.dp).background(c, androidx.compose.foundation.shape.CircleShape)
+                )
+                Text(t, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
