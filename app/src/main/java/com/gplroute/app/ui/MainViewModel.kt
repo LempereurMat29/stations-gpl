@@ -359,11 +359,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var exploreStations by mutableStateOf<List<StationOnRoute>>(emptyList())
         private set
     private var lastBox: DoubleArray? = null
+    /** Vrai si la carte libre est partie de ta position (distances « de toi »), sinon distances du centre de la zone. */
+    var exploreFromMe by mutableStateOf(false)
+        private set
 
     fun initExplore() {
         if (exploreStart != null) return
         viewModelScope.launch {
             val pos = runCatching { LocationHelper.current(getApplication()) }.getOrNull()
+            exploreFromMe = pos != null
             exploreStart = if (pos != null) pos to 13.0 else com.gplroute.app.geo.LatLon(46.6, 2.4) to 6.0
         }
     }
@@ -378,7 +382,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 status = "Chargement des stations ${fuel.label}…"
                 val all = repo.load(fuel).stations
                 lastStations = all
-                val center = com.gplroute.app.geo.LatLon((north + south) / 2, (east + west) / 2)
+                val center = exploreStart?.first?.takeIf { exploreFromMe }
+                    ?: com.gplroute.app.geo.LatLon((north + south) / 2, (east + west) / 2)
                 val inBox = withContext(Dispatchers.Default) {
                     all.filter {
                         it.rupture == null && it.position.lat in south..north && it.position.lon in west..east

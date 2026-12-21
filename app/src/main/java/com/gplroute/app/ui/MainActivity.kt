@@ -306,13 +306,52 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 }
                 val start = vm.exploreStart
                 if (start != null) {
-                    val exploreCheapest = vm.exploreStations.mapNotNull { it.station.price }.minOrNull()
-                    StationMap(
-                        emptyList(), 0, vm.exploreStations, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
-                        0, { navTarget = it },
-                        Modifier.fillMaxWidth().weight(1f),
-                        explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
-                    )
+                    var exploreTab by remember { mutableIntStateOf(0) }
+                    var byPrice by remember { mutableStateOf(true) }
+                    TabRow(selectedTabIndex = exploreTab) {
+                        Tab(selected = exploreTab == 0, onClick = { exploreTab = 0 }, text = { Text("Carte") })
+                        Tab(selected = exploreTab == 1, onClick = { hideKeyboard(); exploreTab = 1 },
+                            text = { Text("Liste (${vm.exploreStations.size})") })
+                    }
+                    // La carte reste en place sous la liste, pour garder la zone affichée.
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        StationMap(
+                            emptyList(), 0, vm.exploreStations, vm.stationNames, vm.mapStyle, { vm.mapStyle = it },
+                            0, { navTarget = it },
+                            Modifier.fillMaxSize(),
+                            explore = ExploreOptions(start.first, start.second) { n, so, e, w -> vm.exploreArea(n, so, e, w) },
+                        )
+                        if (exploreTab == 1) {
+                            val list = if (byPrice) vm.exploreStations.sortedBy { it.station.price ?: Double.MAX_VALUE }
+                                else vm.exploreStations
+                            val cheapest = list.mapNotNull { it.station.price }.minOrNull()
+                            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(byPrice, { byPrice = true }, label = { Text("Prix") })
+                                    FilterChip(!byPrice, { byPrice = false },
+                                        label = { Text(if (vm.exploreFromMe) "Distance de moi" else "Distance") })
+                                }
+                                if (list.isEmpty()) Text(
+                                    "Déplace la carte puis appuie sur « Actualiser cette zone ».",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                                LazyColumn(
+                                    Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(list, key = { it.station.id }) { s ->
+                                        StationRow(s, vm.stationNames[s.station.id], null, vm.passageTime(s), true, null, null,
+                                            cheapest != null && s.station.price == cheapest,
+                                            vm.seenDate(s.station), { vm.confirmPrice(s.station) },
+                                            aroundWhat = if (vm.exploreFromMe) "de toi" else "du centre de la zone") { navTarget = s }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             val route = vm.route
@@ -516,6 +555,7 @@ private fun StationRow(
     isCheapest: Boolean,
     seenDate: String?,
     onConfirm: () -> Unit,
+    aroundWhat: String = "de toi",
     onNavigate: () -> Unit,
 ) {
     val st = s.station
@@ -534,7 +574,7 @@ private fun StationRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     val where = when {
-                        around -> "à ${formatKm(s.distanceFromStartM)} de toi"
+                        around -> "à ${formatKm(s.distanceFromStartM)} $aroundWhat"
                         remainingM != null -> "dans ${formatKm(remainingM.coerceAtLeast(0.0))}"
                         else -> "km ${"%.0f".format(s.distanceFromStartM / 1000)}"
                     }
