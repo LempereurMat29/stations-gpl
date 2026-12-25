@@ -78,6 +78,11 @@ fun AppTheme(content: @Composable () -> Unit) {
         colorScheme = if (isSystemInDarkTheme()) Dark else Light,
         shapes = AppShapes,
         typography = AppTypography,
-        content = content,
-    )
+    ) {
+        // Couleur de texte par défaut lisible sur le fond, en clair comme en sombre.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            content = content,
+        )
+    }
 }

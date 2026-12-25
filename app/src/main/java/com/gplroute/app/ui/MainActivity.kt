@@ -132,7 +132,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val holiday = remember { com.gplroute.app.data.Holidays.at(java.time.LocalDate.now()) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     holiday?.let { FestiveBackground(it) }
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         if (formExpanded || vm.searchCount == 0) CenterAlignedTopAppBar(
             title = { Text((holiday?.symbols?.first() ?: "⛽") + " Stations ${vm.fuel.label}") },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
