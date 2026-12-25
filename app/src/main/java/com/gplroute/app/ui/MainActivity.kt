@@ -302,7 +302,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         JerryCan(Modifier.size(30.dp).padding(bottom = 14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.width(200.dp)) {
                             Slider(
                                 value = eighths / 8f,
                                 onValueChange = { vm.setLevel(Math.round(it * 8) * 12.5f) },
