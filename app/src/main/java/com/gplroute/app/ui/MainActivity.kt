@@ -295,10 +295,17 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     }
                     val fs = vm.fuelSettings
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Niveau : ${vm.levelPct.toInt()} %" +
+                        // Jauge en huitièmes : de 0 (vide) à 1 (plein), 8 crans.
+                        val eighths = Math.round(vm.levelPct / 12.5f)
+                        Text("Niveau : " + when (eighths) { 0 -> "vide"; 8 -> "plein"; else -> "$eighths/8" } +
                             (fs?.let { " (${(it.startRangeM / 1000).toInt()} km)" } ?: ""),
                             Modifier.width(170.dp))
-                        Slider(value = vm.levelPct, onValueChange = vm::setLevel, valueRange = 0f..100f, steps = 19)
+                        Slider(
+                            value = eighths / 8f,
+                            onValueChange = { vm.setLevel(Math.round(it * 8) * 12.5f) },
+                            valueRange = 0f..1f,
+                            steps = 7,
+                        )
                     }
                 }
                 Button(
