@@ -294,18 +294,27 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         )
                     }
                     val fs = vm.fuelSettings
+                    // Jauge en huitièmes : de 0 (vide) à 1 (plein), 8 crans.
+                    val eighths = Math.round(vm.levelPct / 12.5f)
+                    Text("Niveau : " + when (eighths) { 0 -> "vide"; 8 -> "plein"; else -> "$eighths/8" } +
+                        (fs?.let { " (${(it.startRangeM / 1000).toInt()} km)" } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Jauge en huitièmes : de 0 (vide) à 1 (plein), 8 crans.
-                        val eighths = Math.round(vm.levelPct / 12.5f)
-                        Text("Niveau : " + when (eighths) { 0 -> "vide"; 8 -> "plein"; else -> "$eighths/8" } +
-                            (fs?.let { " (${(it.startRangeM / 1000).toInt()} km)" } ?: ""),
-                            Modifier.width(170.dp))
-                        Slider(
-                            value = eighths / 8f,
-                            onValueChange = { vm.setLevel(Math.round(it * 8) * 12.5f) },
-                            valueRange = 0f..1f,
-                            steps = 7,
-                        )
+                        JerryCan(Modifier.size(30.dp).padding(bottom = 14.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Slider(
+                                value = eighths / 8f,
+                                onValueChange = { vm.setLevel(Math.round(it * 8) * 12.5f) },
+                                valueRange = 0f..1f,
+                                steps = 7,
+                            )
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                                Text("0", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterStart))
+                                Text("1/2", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.Center))
+                                Text("1", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterEnd))
+                            }
+                        }
                     }
                 }
                 Button(
@@ -958,3 +967,39 @@ private fun formatDay(iso: String): String =
 
 private fun formatDate(iso: String): String =
     PriceAge.parse(iso)?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy à HH'h'mm")) ?: iso.take(10)
+
+/** Petit bidon d'essence dessiné (corps, poignée et bec verseur). */
+@Composable
+private fun JerryCan(modifier: Modifier) {
+    val c = MaterialTheme.colorScheme.primary
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val body = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.15f, h * 0.30f)
+            lineTo(w * 0.45f, h * 0.12f)
+            lineTo(w * 0.85f, h * 0.12f)
+            quadraticTo(w * 0.92f, h * 0.12f, w * 0.92f, h * 0.20f)
+            lineTo(w * 0.92f, h * 0.92f)
+            quadraticTo(w * 0.92f, h, w * 0.84f, h)
+            lineTo(w * 0.23f, h)
+            quadraticTo(w * 0.15f, h, w * 0.15f, h * 0.92f)
+            close()
+        }
+        drawPath(body, c)
+        // Poignée (trou) et bec verseur.
+        drawRoundRect(
+            androidx.compose.ui.graphics.Color.White,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.52f, h * 0.20f),
+            size = androidx.compose.ui.geometry.Size(w * 0.30f, h * 0.10f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.05f),
+        )
+        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.22f, h * 0.24f),
+            androidx.compose.ui.geometry.Offset(w * 0.05f, h * 0.05f), strokeWidth = w * 0.10f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        // Croix en relief sur le côté.
+        val stroke = w * 0.05f
+        val white = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.45f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.88f), stroke)
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.45f), androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.88f), stroke)
+    }
+}
