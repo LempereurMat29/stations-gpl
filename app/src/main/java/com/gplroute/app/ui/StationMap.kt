@@ -182,7 +182,14 @@ private class MapHolder(ctx: Context) {
         setMultiTouchControls(true)
         zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
     }
-    val myLocation = MyLocationNewOverlay(GpsMyLocationProvider(ctx), map)
+    // Sans cap, osmdroid garde toujours le petit bonhomme (au lieu de la flèche de direction).
+    val myLocation = MyLocationNewOverlay(object : GpsMyLocationProvider(ctx) {
+        @Suppress("DEPRECATION")
+        override fun onLocationChanged(location: android.location.Location) {
+            location.removeBearing()
+            super.onLocationChanged(location)
+        }
+    }, map)
     private var lastFit: Int? = null
     private var explored = false
 
