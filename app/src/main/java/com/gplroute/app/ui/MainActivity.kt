@@ -968,38 +968,33 @@ private fun formatDay(iso: String): String =
 private fun formatDate(iso: String): String =
     PriceAge.parse(iso)?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy à HH'h'mm")) ?: iso.take(10)
 
-/** Petit bidon d'essence dessiné (corps, poignée et bec verseur). */
+/** Pictogramme de pompe à essence, comme sur la jauge du tableau de bord. */
 @Composable
 private fun JerryCan(modifier: Modifier) {
     val c = MaterialTheme.colorScheme.primary
     androidx.compose.foundation.Canvas(modifier) {
         val w = size.width; val h = size.height
-        val body = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.15f, h * 0.30f)
-            lineTo(w * 0.45f, h * 0.12f)
-            lineTo(w * 0.85f, h * 0.12f)
-            quadraticTo(w * 0.92f, h * 0.12f, w * 0.92f, h * 0.20f)
-            lineTo(w * 0.92f, h * 0.92f)
-            quadraticTo(w * 0.92f, h, w * 0.84f, h)
-            lineTo(w * 0.23f, h)
-            quadraticTo(w * 0.15f, h, w * 0.15f, h * 0.92f)
-            close()
+        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(w * x, h * y)
+        fun sz(x: Float, y: Float) = androidx.compose.ui.geometry.Size(w * x, h * y)
+        // Corps de la pompe et socle.
+        drawRoundRect(c, topLeft = o(0.10f, 0.06f), size = sz(0.50f, 0.86f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f))
+        drawRect(c, topLeft = o(0.02f, 0.88f), size = sz(0.66f, 0.12f))
+        // Fenêtre.
+        drawRoundRect(androidx.compose.ui.graphics.Color.White, topLeft = o(0.19f, 0.16f), size = sz(0.32f, 0.24f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.03f))
+        // Tuyau et pistolet sur le côté.
+        val hose = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.60f, h * 0.46f)
+            lineTo(w * 0.76f, h * 0.46f)
+            lineTo(w * 0.76f, h * 0.76f)
+            quadraticTo(w * 0.76f, h * 0.86f, w * 0.85f, h * 0.86f)
+            quadraticTo(w * 0.94f, h * 0.86f, w * 0.94f, h * 0.76f)
+            lineTo(w * 0.94f, h * 0.30f)
+            lineTo(w * 0.78f, h * 0.14f)
         }
-        drawPath(body, c)
-        // Poignée (trou) et bec verseur.
-        drawRoundRect(
-            androidx.compose.ui.graphics.Color.White,
-            topLeft = androidx.compose.ui.geometry.Offset(w * 0.52f, h * 0.20f),
-            size = androidx.compose.ui.geometry.Size(w * 0.30f, h * 0.10f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.05f),
-        )
-        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.22f, h * 0.24f),
-            androidx.compose.ui.geometry.Offset(w * 0.05f, h * 0.05f), strokeWidth = w * 0.10f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        // Croix en relief sur le côté.
-        val stroke = w * 0.05f
-        val white = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)
-        drawLine(white, androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.45f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.88f), stroke)
-        drawLine(white, androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.45f), androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.88f), stroke)
+        drawPath(hose, c, style = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = w * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
