@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -102,7 +104,6 @@ fun StationMap(
 ) {
     val ctx = LocalContext.current
     val holder = remember { MapHolder(ctx) }
-    var following by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         holder.map.onResume()
@@ -142,18 +143,34 @@ fun StationMap(
         }
         if (stations.isNotEmpty()) PriceLegend(Modifier.align(Alignment.BottomStart).padding(12.dp))
         if (hasLocationPermission(ctx)) {
-            ExtendedFloatingActionButton(
+            // Me recentrer : ramène la carte sur ma position, une seule fois (pas de suivi continu).
+            val iconColor = MaterialTheme.colorScheme.primary
+            androidx.compose.material3.FloatingActionButton(
                 onClick = {
-                    following = !following
-                    if (following) {
-                        holder.myLocation.enableFollowLocation()
-                        holder.map.controller.setZoom(14.0)
+                    val here = holder.myLocation.myLocation
+                    if (here != null) {
+                        if (holder.map.zoomLevelDouble < 13.0) holder.map.controller.setZoom(14.0)
+                        holder.map.controller.animateTo(here)
                     } else {
-                        holder.myLocation.disableFollowLocation()
+                        android.widget.Toast.makeText(ctx, "Position pas encore trouvée", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            ) { Text(if (following) "Ne plus suivre" else "Me suivre") }
+                shape = androidx.compose.foundation.shape.CircleShape,
+                containerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).size(52.dp),
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.size(24.dp).semantics { contentDescription = "Me recentrer" }) {
+                    val r = size.minDimension / 2
+                    val st = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.18f)
+                    drawCircle(iconColor, radius = r * 0.62f, style = st)
+                    drawCircle(iconColor, radius = r * 0.26f)
+                    val cx = size.width / 2; val cy = size.height / 2
+                    listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f).forEach { (dx, dy) ->
+                        drawLine(iconColor, androidx.compose.ui.geometry.Offset(cx + dx * r * 0.62f, cy + dy * r * 0.62f),
+                            androidx.compose.ui.geometry.Offset(cx + dx * r, cy + dy * r), strokeWidth = r * 0.18f)
+                    }
+                }
+            }
         }
     }
 }
