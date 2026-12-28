@@ -934,8 +934,10 @@ private fun NavigationDialog(
                 if (destination != null) {
                     TextButton(onClick = {
                         val d = destination.position
-                        open("https://www.google.com/maps/dir/?api=1&travelmode=driving" +
-                            "&destination=${d.lat},${d.lon}&waypoints=${p.lat},${p.lon}", "com.google.android.apps.maps")
+                        // Format « /maps/dir/départ/étape/arrivée » : départ vide = ma position.
+                        // L'appli Android gère mieux les étapes ainsi qu'avec le paramètre waypoints.
+                        open("https://www.google.com/maps/dir//${p.lat},${p.lon}/${d.lat},${d.lon}/data=!4m2!4m1!3e0",
+                            "com.google.android.apps.maps")
                     }) { Text("Google Maps : station puis ${destination.label.substringBefore(',')}") }
                 }
                 TextButton(onClick = {
